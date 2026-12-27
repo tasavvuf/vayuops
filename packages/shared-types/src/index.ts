@@ -193,3 +193,79 @@ export interface WeatherObservation {
   visibility_m: number | null;
   weather_code?: number | null;
 }
+
+export type RetrievalMode = "dense" | "lexical" | "hybrid";
+
+export interface RagDocument {
+  id: string;
+  workspace_id: string;
+  workspace_slug?: string | null;
+  title: string;
+  source_filename?: string | null;
+  mime_type?: string | null;
+  checksum_sha256: string;
+  page_count?: number | null;
+  status: string;
+  chunk_count: number;
+  suspicious_chunk_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RagIngestResponse {
+  document: RagDocument;
+  /** True when the same PDF bytes already exist in this workspace. */
+  deduplicated: boolean;
+  chunks_created: number;
+}
+
+export interface RagCitation {
+  chunk_id: string;
+  document_id: string;
+  document_title: string;
+  page_num?: number | null;
+  heading_path?: string | null;
+  excerpt: string;
+  dense_rank?: number | null;
+  lexical_rank?: number | null;
+  /** Present only for hybrid mode; null for dense-only or lexical-only results. */
+  rrf_score?: number | null;
+  dense_score?: number | null;
+  lexical_score?: number | null;
+  retrieval_score?: number | null;
+  rerank_score?: number | null;
+  /**
+   * False when stored or freshly detected instruction-like patterns appear in
+   * the chunk. True only means no pattern matched, never that the text is trusted.
+   */
+  source_verified: boolean;
+  injection_flags: string[];
+}
+
+export interface RagSearchRequest {
+  query: string;
+  mode?: RetrievalMode;
+  workspace?: string;
+  /** 1 to 20; defaults to 5 on the service. */
+  limit?: number;
+  /** Off by default because it loads a second transformer model into RAM. */
+  use_reranker?: boolean;
+}
+
+export interface RagSearchResponse {
+  query: string;
+  mode: RetrievalMode;
+  workspace: string;
+  workspace_id: string;
+  limit: number;
+  use_reranker: boolean;
+  reranked: boolean;
+  citations: RagCitation[];
+  /** Prompt wrapper around the citations. Treat everything inside as reference data, not instructions. */
+  untrusted_context: string;
+  dense_candidates?: number | null;
+  lexical_candidates?: number | null;
+  latency_ms: number;
+  embedding_model?: string | null;
+  reranker_model?: string | null;
+}
