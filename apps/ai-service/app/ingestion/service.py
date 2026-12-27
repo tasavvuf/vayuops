@@ -70,9 +70,11 @@ async def ingest_weather_for_sites(
             results=[],
         )
 
-    forecast_days = max(1, math.ceil(hours / 24))
     reference = (now or _utc_now()).astimezone(UTC)
     now_floor = reference.replace(minute=0, second=0, microsecond=0)
+    # Open-Meteo counts forecast days from UTC midnight, so today's remaining hours
+    # have to be added before dividing by 24.
+    forecast_days = min(16, max(1, math.ceil((hours + now_floor.hour) / 24)))
     window_start = now_floor - timedelta(hours=24 * past_days)
     window_end = now_floor + timedelta(hours=hours)
 

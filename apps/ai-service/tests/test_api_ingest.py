@@ -194,3 +194,26 @@ def test_predictions_starts_empty(tmp_path: Path) -> None:
         response = client.get("/predictions")
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_weather_ingest_requests_enough_forecast_days(tmp_path: Path, monkeypatch) -> None:
+    captured: list[dict] = []
+
+    async def fake_fetch(client, *, latitude, longitude, **kwargs):
+        captured.append(kwargs)
+        return _bundle(latitude, longitude)
+
+    monkeypatch.setattr(ingestion_service, "fetch_live_forecast", fake_fetch)
+    monkeypatch.setattr(ingestion_service, "_utc_now", lambda: NOW)
+    with TestClient(create_app(_settings(tmp_path))) as client:
+        mundra = next(
+            site for site in client.get("/sites").json() if site["name"] == "Mundra Port"
+        )
+        response = client.post(
+            "/ingest/weather",
+            json={"site_ids": [mundra["id"]], "hours": 24, "past_days": 0},
+        )
+    assert response.status_code == 200
+    # At 13:30 UTC one forecast day only reaches 23:00 UTC, so 24h ahead needs two.
+    assert captured[0]["forecast_days"] == 2
+    assert captured[0]["past_days"] == 0
