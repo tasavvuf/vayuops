@@ -29,7 +29,8 @@ Use CSS custom properties in `globals.css`; no raw hex values in components.
 | `--ink-faint` | `#5f5f5f` | Disabled text, axis ticks (non-essential only) |
 | `--nominal` | `#4ea8a0` | Oxidized teal: nominal class, delivered, healthy |
 | `--warning` | `#e59a3c` | Amber: watch class, awaiting approval, stale, single accent |
-| `--critical` | `#d15959` | Muted crimson: severe class, failed, rejected, unsafe |
+| `--critical` | `#d15959` | Muted crimson: severe class fills, strokes, icons, large text |
+| `--critical-ink` | `#e07a7a` | Crimson text at 11px to 13px so contrast clears 4.5:1 on every surface |
 | `--focus` | `#e59a3c` | 2px focus ring with 2px offset |
 
 Rules:
@@ -38,7 +39,7 @@ Rules:
 - Teal and crimson are state colors, not decoration. A nominal site is teal; a watch site is amber; a severe site is crimson.
 - Status never relies on color alone. Pair every color with a text label, icon, or pattern (for example `SEVERE`, `WATCH`, `NOMINAL` in mono uppercase, or a filled versus hollow map marker).
 - Tinted backgrounds are allowed only as very low-alpha washes (6 to 10 percent) of the state color. No saturated cards, no gradient washes.
-- Contrast: primary ink on canvas is 13.9:1, muted ink on surface is about 4.9:1, amber on canvas is about 7.4:1, teal on canvas is about 6.4:1, crimson on canvas is about 4.6:1. Do not place muted ink on sunken surface below 14px. State labels on tinted washes use the state color at full opacity.
+- Contrast, measured with the WCAG relative-luminance formula: primary ink on canvas is 14.56:1, muted ink on surface is 4.67:1, amber on canvas is 7.32:1, teal on canvas is 6.03:1. The crimson fill `#d15959` is 4.29:1 on canvas and 3.95:1 on surface, so small crimson text uses `--critical-ink` (`#e07a7a`, 5.41:1 on surface, 4.81:1 on hairlines). Do not use `--ink-faint` for essential text; it is 2.46:1 on surface and only for disabled or decorative marks. Do not place muted ink on sunken surface below 14px. State labels on tinted washes use the state text color at full opacity.
 
 ## Typography
 
@@ -88,7 +89,7 @@ Rules:
 - Buttons: three variants. Primary = amber background with near-black text, used once per view. Secondary = surface with hairline border. Ghost = text only for tertiary actions. Destructive = crimson text or border, never a filled crimson primary unless the modal confirms rejection.
 - Inputs: sunken surface, 1px hairline, 2px radius, label above the field, hint below, error text in crimson next to the field. No placeholder-only labels.
 - Tables: hairline row separators, no zebra stripes, hover raises surface, selected row gets a 2px amber left rule. Numeric columns use mono and `tabular-nums`.
-- Badges: square 2px radius, 11px mono uppercase, state tint background at 10 percent alpha, 1px state border at 35 percent alpha, state-colored text. Text is always present; badges never rely on color alone.
+- Badges: square 2px radius, 11px mono uppercase, state tint background at 10 percent alpha, 1px state border at 35 percent alpha, state-colored text (crimson badges use `--critical-ink`). Text is always present; badges never rely on color alone.
 - Risk meter: a 3-stop segmented meter (nominal, watch, severe) with a precise numeric score beside it. Never a circular gauge with glow.
 - Icons: Lucide SVG icons at 16px, 1.5px stroke, `aria-hidden` when decorative. No emoji anywhere in product UI, docs, commits, or seed copy.
 - Charts: thin 1px lines, muted grid, mono axis labels, direct labels over legends where possible, hatched fills for hazard bands, and a table fallback or accessible summary.
