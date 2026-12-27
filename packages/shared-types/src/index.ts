@@ -111,16 +111,26 @@ export interface TopContributingFeature {
 }
 
 export interface RiskPrediction {
+  id?: string;
   site_id?: string | null;
-  pytorch_score: number;
-  risk_class: RiskClass;
-  confidence: number;
-  rule_baseline_score: number;
-  rule_baseline_class: RiskClass;
-  top_contributing_features: TopContributingFeature[];
   model_version: string;
+  pytorch_score: number;
+  rule_baseline_score: number;
+  risk_class: RiskClass;
+  confidence: number | null;
+  features?: Record<string, number>;
+  top_contributing_features: TopContributingFeature[];
   window_end?: string | null;
   created_at?: string;
+}
+
+export interface SiteSeedResponse {
+  upserted: number;
+  total_sites: number;
+}
+
+export interface IngestHazardsRequest {
+  limit?: number;
 }
 
 export interface HealthResponse {
@@ -158,23 +168,26 @@ export interface IngestWeatherResponse {
 export interface IngestHazardsResponse {
   source: "nasa_eonet";
   fetched: number;
+  parsed: number;
   upserted: number;
+  skipped: number;
   site_impacts: number;
-  nearest: HazardSiteDistance[];
+  hazards: HazardEvent[];
 }
 
 export interface PredictRequest {
   site_id?: string;
+  /** Explicit hourly rows, oldest first. When omitted the service uses its stored or live data. */
   window?: WeatherObservation[];
 }
 
 export interface WeatherObservation {
-  time: string;
-  temp_c: number;
-  wind_kmh: number;
-  wind_gust_kmh: number;
-  precip_mm: number;
-  pressure_hpa: number;
-  visibility_m: number;
+  observed_at: string;
+  temp_c: number | null;
+  wind_kmh: number | null;
+  wind_gust_kmh: number | null;
+  precip_mm: number | null;
+  pressure_hpa: number | null;
+  visibility_m: number | null;
   weather_code?: number | null;
 }
