@@ -1,0 +1,63 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node / pnpm / Next.js
+node_modules/
+.pnpm-store/
+.pnpm-debug.log*
+npm-debug.log*
+yarn-error.log*
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.vercel/
+.turbo/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.hypothesis/
+*.egg-info/
+.eggs/
+
+# Local databases and runtime files
+*.db
+*.sqlite
+*.sqlite3
+data/
+logs/
+*.log
+.pgdata/
+
+# Large model checkpoints and training data
+*.pt
+*.pth
+*.onnx
+*.ckpt
+!apps/ai-service/artifacts/model.pt
+*.pt.large
+experiments/data/
+experiments/checkpoints/
+apps/ai-service/artifacts/*.tmp
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
