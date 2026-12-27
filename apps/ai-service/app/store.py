@@ -1,4 +1,4 @@
-"""Persistence for Phase 1 rows: sites, weather snapshots, hazards, predictions.
+"""Persistence for sites, weather snapshots, hazards, predictions, and SOP chunks.
 
 Two backends share one interface:
 
@@ -12,6 +12,8 @@ without a database server. Both return the same dictionary shapes.
 from __future__ import annotations
 
 import json
+import math
+import re
 import sqlite3
 import threading
 import uuid
@@ -20,15 +22,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
+import numpy as np
+import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from app.config import Settings
 
-SITE_COLUMNS = (
-    "id, name, site_type, lat, lon, risk_thresholds, webhook_url, created_at, updated_at"
-)
+VECTOR_DIM = 384
+
+SITE_COLUMNS = "id, name, site_type, lat, lon, risk_thresholds, webhook_url, created_at, updated_at"
 SNAPSHOT_COLUMNS = (
     "id, site_id, observed_at, temp_c, wind_kmh, wind_gust_kmh, precip_mm, "
     "pressure_hpa, visibility_m, weather_code, source"
@@ -54,13 +58,59 @@ PREDICTION_COLUMNS = (
     "id, site_id, model_version, pytorch_score, rule_baseline_score, risk_class, "
     "confidence, features, top_contributing_features, window_end, created_at"
 )
+SQLITE_SOP_DOCUMENT_SELECT = """
+SELECT
+    d.id, d.workspace_id, w.slug AS workspace_slug, d.title, d.source_filename,
+    d.mime_type, d.checksum_sha256, d.page_count, d.status, d.created_at, d.updated_at,
+    (SELECT COUNT(*) FROM sop_chunks c WHERE c.document_id = d.id) AS chunk_count,
+    (SELECT COUNT(*) FROM sop_chunks c WHERE c.document_id = d.id
+        AND json_extract(c.metadata, '$.suspicious_instruction') = 1
+    ) AS suspicious_chunk_count
+FROM sop_documents d
+LEFT JOIN workspaces w ON w.id = d.workspace_id
+"""
+POSTGRES_SOP_DOCUMENT_SELECT = """
+SELECT
+    d.id, d.workspace_id, w.slug AS workspace_slug, d.title, d.source_filename,
+    d.mime_type, d.checksum_sha256, d.page_count, d.status, d.created_at, d.updated_at,
+    (SELECT COUNT(*) FROM sop_chunks c WHERE c.document_id = d.id) AS chunk_count,
+    (SELECT COUNT(*) FROM sop_chunks c WHERE c.document_id = d.id
+        AND c.metadata @> '{"suspicious_instruction": true}'::jsonb
+    ) AS suspicious_chunk_count
+FROM sop_documents d
+LEFT JOIN workspaces w ON w.id = d.workspace_id
+"""
 POSTGRES_REQUIRED_TABLES = (
+    "workspaces",
     "monitored_sites",
     "weather_snapshots",
     "hazard_events",
     "hazard_site_impacts",
     "risk_predictions",
+    "sop_documents",
+    "sop_chunks",
 )
+_FTS_TERM_RE = re.compile(r"[^\W_]+", re.UNICODE)
+# Small English stop-word set for the SQLite fallback. Postgres lets the
+# 'english' text search config drop stop words itself.
+_FTS_STOPWORDS = frozenset(
+    """
+    a an and are as at be been being but by can could did do does for from had has
+    have he her here him his how i if in into is it its may me might more most must
+    my no not of on only or other our own same shall she should so some such than
+    that the their them then there these they this those through to too under until
+    up us very was we were what when where which while who whom why will with would
+    you your
+    """.split()
+)
+
+
+class DuplicateSopDocumentError(ValueError):
+    """Raised when a workspace already stores a document with this checksum."""
+
+    def __init__(self, checksum_sha256: str) -> None:
+        super().__init__(f"document with checksum {checksum_sha256} already exists")
+        self.checksum_sha256 = checksum_sha256
 
 
 def _now() -> datetime:
@@ -163,6 +213,92 @@ def _prediction_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _workspace_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "name": row["name"],
+        "slug": row["slug"],
+        "created_at": _parse_ts(row["created_at"]),
+        "updated_at": _parse_ts(row["updated_at"]),
+    }
+
+
+def _sop_document_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "workspace_id": str(row["workspace_id"]),
+        "workspace_slug": row.get("workspace_slug"),
+        "title": row["title"],
+        "source_filename": row.get("source_filename"),
+        "mime_type": row.get("mime_type"),
+        "checksum_sha256": row["checksum_sha256"],
+        "page_count": row.get("page_count"),
+        "status": row["status"],
+        "chunk_count": int(row.get("chunk_count") or 0),
+        "suspicious_chunk_count": int(row.get("suspicious_chunk_count") or 0),
+        "created_at": _parse_ts(row["created_at"]),
+        "updated_at": _parse_ts(row["updated_at"]),
+    }
+
+
+def _sop_hit_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    metadata = _loads(row.get("metadata"), {})
+    if not isinstance(metadata, dict):
+        metadata = {}
+    score = row.get("score")
+    return {
+        "chunk_id": str(row["chunk_id"]),
+        "document_id": str(row["document_id"]),
+        "document_title": row["document_title"],
+        "page_num": row.get("page_num"),
+        "heading_path": row.get("heading_path"),
+        "content": row["content"],
+        "metadata": metadata,
+        "score": None if score is None else float(score),
+    }
+
+
+def _looks_like_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(str(value))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return True
+
+
+def _pack_vector(values: Sequence[float]) -> bytes:
+    array = np.asarray(values, dtype=np.float32)
+    if array.ndim != 1 or array.shape[0] != VECTOR_DIM:
+        raise ValueError(f"embedding must have {VECTOR_DIM} values")
+    if not np.isfinite(array).all():
+        raise ValueError("embedding contains non-finite values")
+    return array.tobytes()
+
+
+def _vector_literal(values: Sequence[float]) -> str:
+    vector = [float(value) for value in values]
+    if len(vector) != VECTOR_DIM:
+        raise ValueError(f"embedding must have {VECTOR_DIM} values")
+    if not all(math.isfinite(value) for value in vector):
+        raise ValueError("embedding contains non-finite values")
+    return "[" + ",".join(f"{value:.8f}" for value in vector) + "]"
+
+
+def _sqlite_fts_query(query: str) -> str | None:
+    """Turn free text or codes like CRANE-L2 / 55 km/h into an FTS5 OR query."""
+
+    terms: list[str] = []
+    seen: set[str] = set()
+    for term in _FTS_TERM_RE.findall(query.lower()):
+        if len(term) < 2 or term in _FTS_STOPWORDS or term in seen:
+            continue
+        seen.add(term)
+        terms.append(term)
+    if not terms:
+        return None
+    return " OR ".join(f'"{term}"' for term in terms)
+
+
 def _validate_site_payload(site: Mapping[str, Any]) -> None:
     for field in ("name", "site_type", "lat", "lon"):
         if site.get(field) is None:
@@ -220,6 +356,44 @@ class Store(Protocol):
         self,
         *,
         site_id: str | None = None,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]: ...
+
+    def ensure_workspace(self, slug: str, name: str) -> dict[str, Any]: ...
+
+    def get_workspace(self, workspace_id: str) -> dict[str, Any] | None: ...
+
+    def get_workspace_by_slug(self, slug: str) -> dict[str, Any] | None: ...
+
+    def ensure_default_workspace(self) -> dict[str, Any]: ...
+
+    def get_sop_document_by_checksum(
+        self, workspace_id: str, checksum_sha256: str
+    ) -> dict[str, Any] | None: ...
+
+    def insert_sop_document(
+        self,
+        document: Mapping[str, Any],
+        chunks: Sequence[Mapping[str, Any]],
+    ) -> dict[str, Any]: ...
+
+    def list_sop_documents(
+        self, *, workspace_id: str, limit: int = 100
+    ) -> list[dict[str, Any]]: ...
+
+    def dense_search_sop_chunks(
+        self,
+        *,
+        workspace_id: str,
+        query_embedding: Sequence[float],
+        limit: int = 20,
+    ) -> list[dict[str, Any]]: ...
+
+    def lexical_search_sop_chunks(
+        self,
+        *,
+        workspace_id: str,
+        query: str,
         limit: int = 20,
     ) -> list[dict[str, Any]]: ...
 
@@ -322,6 +496,57 @@ class SQLiteStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_risk_predictions_site_created
                     ON risk_predictions (site_id, created_at);
+
+                CREATE TABLE IF NOT EXISTS workspaces (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    slug TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS sop_documents (
+                    id TEXT PRIMARY KEY,
+                    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    source_filename TEXT,
+                    mime_type TEXT,
+                    checksum_sha256 TEXT NOT NULL,
+                    page_count INTEGER,
+                    status TEXT NOT NULL DEFAULT 'ready'
+                        CHECK (status IN ('pending', 'processing', 'ready', 'failed')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE (workspace_id, checksum_sha256)
+                );
+                CREATE INDEX IF NOT EXISTS idx_sop_documents_workspace
+                    ON sop_documents (workspace_id);
+
+                CREATE TABLE IF NOT EXISTS sop_chunks (
+                    id TEXT PRIMARY KEY,
+                    document_id TEXT NOT NULL
+                        REFERENCES sop_documents(id) ON DELETE CASCADE,
+                    chunk_index INTEGER NOT NULL,
+                    page_num INTEGER,
+                    heading_path TEXT,
+                    content TEXT NOT NULL,
+                    token_count INTEGER,
+                    embedding BLOB,
+                    metadata TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL,
+                    UNIQUE (document_id, chunk_index)
+                );
+                CREATE INDEX IF NOT EXISTS idx_sop_chunks_document
+                    ON sop_chunks (document_id, chunk_index);
+
+                CREATE VIRTUAL TABLE IF NOT EXISTS sop_chunks_fts USING fts5(
+                    chunk_id UNINDEXED,
+                    document_id UNINDEXED,
+                    workspace_id UNINDEXED,
+                    heading_path,
+                    content,
+                    tokenize='porter unicode61'
+                );
                 """
             )
 
@@ -614,6 +839,219 @@ class SQLiteStore:
                 ).fetchall()
         return [_prediction_from_row(dict(row)) for row in rows]
 
+    # -- workspaces and SOP knowledge base ---------------------------------
+
+    def ensure_workspace(self, slug: str, name: str) -> dict[str, Any]:
+        cleaned_slug = slug.strip().lower()
+        if not cleaned_slug:
+            raise ValueError("workspace slug cannot be empty")
+        cleaned_name = name.strip() or cleaned_slug
+        now = _ts(_now())
+        with self._lock, self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO workspaces (id, name, slug, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(slug) DO NOTHING
+                """,
+                (str(uuid.uuid4()), cleaned_name, cleaned_slug, now, now),
+            )
+            row = self._conn.execute(
+                "SELECT id, name, slug, created_at, updated_at FROM workspaces WHERE slug = ?",
+                (cleaned_slug,),
+            ).fetchone()
+        if row is None:
+            raise RuntimeError(f"workspace {cleaned_slug} could not be created")
+        return _workspace_from_row(dict(row))
+
+    def get_workspace(self, workspace_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, name, slug, created_at, updated_at FROM workspaces WHERE id = ?",
+                (workspace_id,),
+            ).fetchone()
+        return None if row is None else _workspace_from_row(dict(row))
+
+    def get_workspace_by_slug(self, slug: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, name, slug, created_at, updated_at FROM workspaces WHERE slug = ?",
+                (slug.strip().lower(),),
+            ).fetchone()
+        return None if row is None else _workspace_from_row(dict(row))
+
+    def ensure_default_workspace(self) -> dict[str, Any]:
+        return self.ensure_workspace("default", "Default Workspace")
+
+    def get_sop_document_by_checksum(
+        self, workspace_id: str, checksum_sha256: str
+    ) -> dict[str, Any] | None:
+        query = f"{SQLITE_SOP_DOCUMENT_SELECT} WHERE d.workspace_id = ? AND d.checksum_sha256 = ?"
+        with self._lock:
+            row = self._conn.execute(query, (workspace_id, checksum_sha256)).fetchone()
+        return None if row is None else _sop_document_from_row(dict(row))
+
+    def insert_sop_document(
+        self,
+        document: Mapping[str, Any],
+        chunks: Sequence[Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        if not chunks:
+            raise ValueError("a SOP document needs at least one chunk")
+        workspace_id = str(document["workspace_id"])
+        checksum = str(document["checksum_sha256"])
+        document_id = str(document.get("id") or uuid.uuid4())
+        now = _ts(_now())
+        try:
+            with self._lock, self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO sop_documents
+                        (id, workspace_id, title, source_filename, mime_type,
+                         checksum_sha256, page_count, status, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        document_id,
+                        workspace_id,
+                        document["title"],
+                        document.get("source_filename"),
+                        document.get("mime_type"),
+                        checksum,
+                        document.get("page_count"),
+                        document.get("status") or "ready",
+                        now,
+                        now,
+                    ),
+                )
+                for chunk in chunks:
+                    chunk_id = str(chunk.get("id") or uuid.uuid4())
+                    metadata = dict(chunk.get("metadata") or {})
+                    self._conn.execute(
+                        """
+                        INSERT INTO sop_chunks
+                            (id, document_id, chunk_index, page_num, heading_path,
+                             content, token_count, embedding, metadata, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            chunk_id,
+                            document_id,
+                            int(chunk["chunk_index"]),
+                            chunk.get("page_num"),
+                            chunk.get("heading_path"),
+                            chunk["content"],
+                            chunk.get("token_count"),
+                            _pack_vector(chunk["embedding"]),
+                            json.dumps(metadata, sort_keys=True),
+                            now,
+                        ),
+                    )
+                    self._conn.execute(
+                        """
+                        INSERT INTO sop_chunks_fts
+                            (chunk_id, document_id, workspace_id, heading_path, content)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (
+                            chunk_id,
+                            document_id,
+                            workspace_id,
+                            chunk.get("heading_path") or "",
+                            chunk["content"],
+                        ),
+                    )
+        except sqlite3.IntegrityError as exc:
+            if "checksum" in str(exc).lower() or "workspace_id" in str(exc).lower():
+                raise DuplicateSopDocumentError(checksum) from exc
+            raise
+        stored = self.get_sop_document_by_checksum(workspace_id, checksum)
+        if stored is None:
+            raise RuntimeError("inserted SOP document could not be read back")
+        return stored
+
+    def list_sop_documents(self, *, workspace_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        clamped = max(1, min(int(limit), 200))
+        query = (
+            f"{SQLITE_SOP_DOCUMENT_SELECT} WHERE d.workspace_id = ? "
+            "ORDER BY d.created_at DESC, d.id DESC LIMIT ?"
+        )
+        with self._lock:
+            rows = self._conn.execute(query, (workspace_id, clamped)).fetchall()
+        return [_sop_document_from_row(dict(row)) for row in rows]
+
+    def dense_search_sop_chunks(
+        self,
+        *,
+        workspace_id: str,
+        query_embedding: Sequence[float],
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        if len(query_embedding) != VECTOR_DIM:
+            raise ValueError(f"embedding must have {VECTOR_DIM} values")
+        query_vector = np.asarray(query_embedding, dtype=np.float32)
+        if not np.isfinite(query_vector).all():
+            raise ValueError("embedding contains non-finite values")
+        query_norm = float(np.linalg.norm(query_vector))
+        clamped = max(1, min(int(limit), 200))
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT c.id AS chunk_id, c.document_id, d.title AS document_title,
+                       c.page_num, c.heading_path, c.content, c.metadata, c.embedding
+                FROM sop_chunks c
+                JOIN sop_documents d ON d.id = c.document_id
+                WHERE d.workspace_id = ? AND d.status = 'ready'
+                  AND c.embedding IS NOT NULL
+                """,
+                (workspace_id,),
+            ).fetchall()
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for row in rows:
+            record = dict(row)
+            blob = record.pop("embedding")
+            vector = np.frombuffer(blob, dtype=np.float32)
+            if vector.shape[0] != VECTOR_DIM:
+                continue
+            denominator = query_norm * float(np.linalg.norm(vector))
+            similarity = float(np.dot(query_vector, vector)) / denominator if denominator else 0.0
+            record["score"] = similarity
+            scored.append((similarity, record))
+        scored.sort(key=lambda item: (-item[0], str(item[1]["chunk_id"])))
+        return [_sop_hit_from_row(record) for _, record in scored[:clamped]]
+
+    def lexical_search_sop_chunks(
+        self,
+        *,
+        workspace_id: str,
+        query: str,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        fts_query = _sqlite_fts_query(query)
+        if fts_query is None:
+            return []
+        clamped = max(1, min(int(limit), 200))
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT sop_chunks_fts.chunk_id AS chunk_id, c.document_id,
+                       d.title AS document_title, c.page_num, c.heading_path,
+                       c.content, c.metadata,
+                       -bm25(sop_chunks_fts, 0.0, 0.0, 0.0, 3.0, 1.0) AS score
+                FROM sop_chunks_fts
+                JOIN sop_chunks c ON c.id = sop_chunks_fts.chunk_id
+                JOIN sop_documents d ON d.id = c.document_id
+                WHERE sop_chunks_fts MATCH ?
+                  AND sop_chunks_fts.workspace_id = ?
+                  AND d.workspace_id = ?
+                  AND d.status = 'ready'
+                ORDER BY score DESC, sop_chunks_fts.chunk_id ASC
+                LIMIT ?
+                """,
+                (fts_query, workspace_id, workspace_id, clamped),
+            ).fetchall()
+        return [_sop_hit_from_row(dict(row)) for row in rows]
+
 
 def _pg(sql: str) -> str:
     """Convert the shared ? placeholders to psycopg's %s."""
@@ -646,23 +1084,15 @@ class PostgresStore:
         self._ensure_open()
         try:
             with self._pool.connection() as conn:
-                row = conn.execute(
-                    """
-                    SELECT
-                        to_regclass('public.monitored_sites') AS monitored_sites,
-                        to_regclass('public.weather_snapshots') AS weather_snapshots,
-                        to_regclass('public.hazard_events') AS hazard_events,
-                        to_regclass('public.hazard_site_impacts') AS hazard_site_impacts,
-                        to_regclass('public.risk_predictions') AS risk_predictions
-                    """
-                ).fetchone()
+                columns = ", ".join(
+                    f"to_regclass('public.{name}') AS {name}" for name in POSTGRES_REQUIRED_TABLES
+                )
+                row = conn.execute(f"SELECT {columns}").fetchone()
         except Exception:
             self.close()
             raise
         missing = [
-            name
-            for name in POSTGRES_REQUIRED_TABLES
-            if row is None or row.get(name) is None
+            name for name in POSTGRES_REQUIRED_TABLES if row is None or row.get(name) is None
         ]
         if missing:
             self.close()
@@ -973,6 +1403,223 @@ class PostgresStore:
                     (clamped,),
                 ).fetchall()
         return [_prediction_from_row(dict(row)) for row in rows]
+
+    # -- workspaces and SOP knowledge base ---------------------------------
+
+    def ensure_workspace(self, slug: str, name: str) -> dict[str, Any]:
+        cleaned_slug = slug.strip().lower()
+        if not cleaned_slug:
+            raise ValueError("workspace slug cannot be empty")
+        cleaned_name = name.strip() or cleaned_slug
+        self._ensure_open()
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO workspaces (name, slug)
+                VALUES (%s, %s)
+                ON CONFLICT (slug) DO NOTHING
+                RETURNING id, name, slug, created_at, updated_at
+                """,
+                (cleaned_name, cleaned_slug),
+            ).fetchone()
+            if row is None:
+                row = conn.execute(
+                    """
+                    SELECT id, name, slug, created_at, updated_at
+                    FROM workspaces WHERE slug = %s
+                    """,
+                    (cleaned_slug,),
+                ).fetchone()
+        if row is None:
+            raise RuntimeError(f"workspace {cleaned_slug} could not be created")
+        return _workspace_from_row(dict(row))
+
+    def get_workspace(self, workspace_id: str) -> dict[str, Any] | None:
+        if not _looks_like_uuid(workspace_id):
+            return None
+        self._ensure_open()
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                """
+                SELECT id, name, slug, created_at, updated_at
+                FROM workspaces WHERE id = %s
+                """,
+                (workspace_id,),
+            ).fetchone()
+        return None if row is None else _workspace_from_row(dict(row))
+
+    def get_workspace_by_slug(self, slug: str) -> dict[str, Any] | None:
+        self._ensure_open()
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                """
+                SELECT id, name, slug, created_at, updated_at
+                FROM workspaces WHERE slug = %s
+                """,
+                (slug.strip().lower(),),
+            ).fetchone()
+        return None if row is None else _workspace_from_row(dict(row))
+
+    def ensure_default_workspace(self) -> dict[str, Any]:
+        return self.ensure_workspace("default", "Default Workspace")
+
+    def get_sop_document_by_checksum(
+        self, workspace_id: str, checksum_sha256: str
+    ) -> dict[str, Any] | None:
+        if not _looks_like_uuid(workspace_id):
+            return None
+        self._ensure_open()
+        with self._pool.connection() as conn:
+            row = conn.execute(
+                f"""{POSTGRES_SOP_DOCUMENT_SELECT}
+                WHERE d.workspace_id = %s AND d.checksum_sha256 = %s
+                """,
+                (workspace_id, checksum_sha256),
+            ).fetchone()
+        return None if row is None else _sop_document_from_row(dict(row))
+
+    def insert_sop_document(
+        self,
+        document: Mapping[str, Any],
+        chunks: Sequence[Mapping[str, Any]],
+    ) -> dict[str, Any]:
+        if not chunks:
+            raise ValueError("a SOP document needs at least one chunk")
+        workspace_id = str(document["workspace_id"])
+        checksum = str(document["checksum_sha256"])
+        document_id = str(document.get("id") or uuid.uuid4())
+        self._ensure_open()
+        try:
+            with self._pool.connection() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO sop_documents
+                        (id, workspace_id, title, source_filename, mime_type,
+                         checksum_sha256, page_count, status)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        document_id,
+                        workspace_id,
+                        document["title"],
+                        document.get("source_filename"),
+                        document.get("mime_type"),
+                        checksum,
+                        document.get("page_count"),
+                        document.get("status") or "ready",
+                    ),
+                )
+                for chunk in chunks:
+                    conn.execute(
+                        """
+                        INSERT INTO sop_chunks
+                            (id, document_id, chunk_index, page_num, heading_path,
+                             content, token_count, embedding, metadata)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s::vector, %s)
+                        """,
+                        (
+                            str(chunk.get("id") or uuid.uuid4()),
+                            document_id,
+                            int(chunk["chunk_index"]),
+                            chunk.get("page_num"),
+                            chunk.get("heading_path"),
+                            chunk["content"],
+                            chunk.get("token_count"),
+                            _vector_literal(chunk["embedding"]),
+                            Jsonb(dict(chunk.get("metadata") or {})),
+                        ),
+                    )
+        except psycopg.errors.UniqueViolation as exc:
+            constraint = getattr(getattr(exc, "diag", None), "constraint_name", "") or ""
+            if "checksum" in constraint or "checksum" in str(exc).lower():
+                raise DuplicateSopDocumentError(checksum) from exc
+            raise
+        stored = self.get_sop_document_by_checksum(workspace_id, checksum)
+        if stored is None:
+            raise RuntimeError("inserted SOP document could not be read back")
+        return stored
+
+    def list_sop_documents(self, *, workspace_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        if not _looks_like_uuid(workspace_id):
+            return []
+        clamped = max(1, min(int(limit), 200))
+        self._ensure_open()
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                f"""{POSTGRES_SOP_DOCUMENT_SELECT}
+                WHERE d.workspace_id = %s
+                ORDER BY d.created_at DESC, d.id DESC
+                LIMIT %s
+                """,
+                (workspace_id, clamped),
+            ).fetchall()
+        return [_sop_document_from_row(dict(row)) for row in rows]
+
+    def dense_search_sop_chunks(
+        self,
+        *,
+        workspace_id: str,
+        query_embedding: Sequence[float],
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        if not _looks_like_uuid(workspace_id):
+            return []
+        vector = _vector_literal(query_embedding)
+        clamped = max(1, min(int(limit), 200))
+        self._ensure_open()
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.id AS chunk_id, c.document_id,
+                       d.title AS document_title, c.page_num, c.heading_path,
+                       c.content, c.metadata,
+                       1 - (c.embedding <=> %s::vector) AS score
+                FROM sop_chunks c
+                JOIN sop_documents d ON d.id = c.document_id
+                WHERE d.workspace_id = %s
+                  AND d.status = 'ready'
+                  AND c.embedding IS NOT NULL
+                ORDER BY c.embedding <=> %s::vector ASC, c.id ASC
+                LIMIT %s
+                """,
+                (vector, workspace_id, vector, clamped),
+            ).fetchall()
+        return [_sop_hit_from_row(dict(row)) for row in rows]
+
+    def lexical_search_sop_chunks(
+        self,
+        *,
+        workspace_id: str,
+        query: str,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        if not _looks_like_uuid(workspace_id):
+            return []
+        if not query.strip():
+            return []
+        clamped = max(1, min(int(limit), 200))
+        self._ensure_open()
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.id AS chunk_id, c.document_id,
+                       d.title AS document_title, c.page_num, c.heading_path,
+                       c.content, c.metadata,
+                       ts_rank_cd(c.content_tsv, q.query) AS score
+                FROM sop_chunks c
+                JOIN sop_documents d ON d.id = c.document_id
+                CROSS JOIN LATERAL (
+                    SELECT websearch_to_tsquery('english', %s) AS query
+                ) q
+                WHERE d.workspace_id = %s
+                  AND d.status = 'ready'
+                  AND c.content_tsv @@ q.query
+                ORDER BY score DESC, c.id ASC
+                LIMIT %s
+                """,
+                (query, workspace_id, clamped),
+            ).fetchall()
+        return [_sop_hit_from_row(dict(row)) for row in rows]
 
 
 def create_store(settings: Settings) -> Store:
