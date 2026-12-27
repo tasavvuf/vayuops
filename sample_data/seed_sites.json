@@ -1,0 +1,131 @@
+{
+  "description": "Six operational sites across coastal and industrial climates. Thresholds are the same rubric the risk model report documents; tune per site later.",
+  "sites": [
+    {
+      "name": "Mundra Port",
+      "site_type": "port",
+      "lat": 22.752955,
+      "lon": 69.6847193,
+      "risk_thresholds": {
+        "wind_gust_watch_kmh": 60,
+        "wind_gust_severe_kmh": 90,
+        "wind_watch_kmh": 40,
+        "wind_severe_kmh": 60,
+        "precip_3h_watch_mm": 20,
+        "precip_3h_severe_mm": 45,
+        "pressure_drop_6h_watch_hpa": 6,
+        "pressure_drop_6h_severe_hpa": 12,
+        "heat_watch_c": 38,
+        "heat_severe_c": 42,
+        "visibility_watch_m": 2000,
+        "visibility_severe_m": 500
+      },
+      "webhook_url": null
+    },
+    {
+      "name": "Kandla Container Yard",
+      "site_type": "container_yard",
+      "lat": 23.0046565,
+      "lon": 70.2162863,
+      "risk_thresholds": {
+        "wind_gust_watch_kmh": 60,
+        "wind_gust_severe_kmh": 90,
+        "wind_watch_kmh": 40,
+        "wind_severe_kmh": 60,
+        "precip_3h_watch_mm": 20,
+        "precip_3h_severe_mm": 45,
+        "pressure_drop_6h_watch_hpa": 6,
+        "pressure_drop_6h_severe_hpa": 12,
+        "heat_watch_c": 38,
+        "heat_severe_c": 42,
+        "visibility_watch_m": 2000,
+        "visibility_severe_m": 500
+      },
+      "webhook_url": null
+    },
+    {
+      "name": "Nhava Sheva Terminal",
+      "site_type": "container_terminal",
+      "lat": 18.9496,
+      "lon": 72.9487,
+      "risk_thresholds": {
+        "wind_gust_watch_kmh": 60,
+        "wind_gust_severe_kmh": 90,
+        "wind_watch_kmh": 40,
+        "wind_severe_kmh": 60,
+        "precip_3h_watch_mm": 20,
+        "precip_3h_severe_mm": 45,
+        "pressure_drop_6h_watch_hpa": 6,
+        "pressure_drop_6h_severe_hpa": 12,
+        "heat_watch_c": 38,
+        "heat_severe_c": 42,
+        "visibility_watch_m": 2000,
+        "visibility_severe_m": 500
+      },
+      "webhook_url": null
+    },
+    {
+      "name": "Rotterdam Europort",
+      "site_type": "port",
+      "lat": 51.9543525,
+      "lon": 4.0197987,
+      "risk_thresholds": {
+        "wind_gust_watch_kmh": 60,
+        "wind_gust_severe_kmh": 90,
+        "wind_watch_kmh": 40,
+        "wind_severe_kmh": 60,
+        "precip_3h_watch_mm": 20,
+        "precip_3h_severe_mm": 45,
+        "pressure_drop_6h_watch_hpa": 6,
+        "pressure_drop_6h_severe_hpa": 12,
+        "heat_watch_c": 38,
+        "heat_severe_c": 42,
+        "visibility_watch_m": 2000,
+        "visibility_severe_m": 500
+      },
+      "webhook_url": null
+    },
+    {
+      "name": "Houston Energy Corridor",
+      "site_type": "energy_corridor",
+      "lat": 29.7849021,
+      "lon": -95.617404,
+      "risk_thresholds": {
+        "wind_gust_watch_kmh": 60,
+        "wind_gust_severe_kmh": 90,
+        "wind_watch_kmh": 40,
+        "wind_severe_kmh": 60,
+        "precip_3h_watch_mm": 20,
+        "precip_3h_severe_mm": 45,
+        "pressure_drop_6h_watch_hpa": 6,
+        "pressure_drop_6h_severe_hpa": 12,
+        "heat_watch_c": 38,
+        "heat_severe_c": 42,
+        "visibility_watch_m": 2000,
+        "visibility_severe_m": 500
+      },
+      "webhook_url": null
+    },
+    {
+      "name": "Surat Solar Park",
+      "site_type": "solar_park",
+      "lat": 21.2094892,
+      "lon": 72.8317058,
+      "risk_thresholds": {
+        "wind_gust_watch_kmh": 60,
+        "wind_gust_severe_kmh": 90,
+        "wind_watch_kmh": 40,
+        "wind_severe_kmh": 60,
+        "precip_3h_watch_mm": 20,
+        "precip_3h_severe_mm": 45,
+        "pressure_drop_6h_watch_hpa": 6,
+        "pressure_drop_6h_severe_hpa": 12,
+        "heat_watch_c": 38,
+        "heat_severe_c": 42,
+        "visibility_watch_m": 2000,
+        "visibility_severe_m": 500
+      },
+      "webhook_url": null
+    }
+  ]
+}
