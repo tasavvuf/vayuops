@@ -153,16 +153,17 @@ CREATE INDEX IF NOT EXISTS idx_risk_predictions_model
 
 CREATE TABLE IF NOT EXISTS sop_documents (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    workspace_id uuid REFERENCES workspaces(id) ON DELETE SET NULL,
+    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     title text NOT NULL,
     source_filename text,
     mime_type text,
-    checksum_sha256 text UNIQUE,
+    checksum_sha256 text NOT NULL,
     page_count integer,
     status text NOT NULL DEFAULT 'ready'
         CHECK (status IN ('pending', 'processing', 'ready', 'failed')),
     created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (workspace_id, checksum_sha256)
 );
 
 CREATE INDEX IF NOT EXISTS idx_sop_documents_workspace ON sop_documents (workspace_id);
