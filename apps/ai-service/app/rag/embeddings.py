@@ -11,6 +11,7 @@ Weights live in a local cache directory outside git (default:
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from collections.abc import Sequence
@@ -80,6 +81,8 @@ class MiniLMEmbedder:
             )
             started = time.perf_counter()
             try:
+                # Keep first-load progress bars out of service logs.
+                os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
                 from sentence_transformers import SentenceTransformer
 
                 model = SentenceTransformer(
@@ -87,7 +90,11 @@ class MiniLMEmbedder:
                     device=self.device,
                     cache_folder=str(self.cache_dir),
                 )
-                dimension = int(model.get_sentence_embedding_dimension() or 0)
+                dimension_getter = getattr(model, "get_embedding_dimension", None)
+                if callable(dimension_getter):
+                    dimension = int(dimension_getter() or 0)
+                else:
+                    dimension = int(model.get_sentence_embedding_dimension() or 0)
             except Exception as exc:
                 logger.exception("failed to load embedding model %s", self.model_name)
                 raise EmbeddingModelError(
