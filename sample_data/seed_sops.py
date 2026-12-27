@@ -42,18 +42,18 @@ def _multipart_body(
                 f"--{boundary}\r\n"
                 f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
                 f"{value}\r\n"
-            ).encode("utf-8")
+            ).encode()
         )
     parts.append(
         (
             f"--{boundary}\r\n"
             f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
             f"Content-Type: {content_type}\r\n\r\n"
-        ).encode("utf-8")
+        ).encode()
         + data
         + b"\r\n"
     )
-    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    parts.append(f"--{boundary}--\r\n".encode())
     return b"".join(parts)
 
 
@@ -145,7 +145,10 @@ def main() -> int:
     if failures:
         print(f"{failures} of {len(pdfs)} uploads failed", file=sys.stderr)
         return 1
-    print(f"uploaded {len(pdfs)} sample SOPs ({total_chunks} new chunks) to workspace '{args.workspace}'")
+    print(
+        f"uploaded {len(pdfs)} sample SOPs ({total_chunks} new chunks) "
+        f"to workspace '{args.workspace}'"
+    )
     return 0
 
 
