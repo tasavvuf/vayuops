@@ -1,0 +1,147 @@
+"""Pydantic schemas for the VayuOps AI service HTTP API."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class SiteOut(BaseModel):
+    id: str
+    name: str
+    site_type: str
+    lat: float
+    lon: float
+    risk_thresholds: dict[str, Any]
+    webhook_url: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class SiteSeedResponse(BaseModel):
+    upserted: int
+    total_sites: int
+
+
+class WeatherSnapshotOut(BaseModel):
+    id: str
+    site_id: str
+    observed_at: datetime
+    temp_c: float | None = None
+    wind_kmh: float | None = None
+    wind_gust_kmh: float | None = None
+    precip_mm: float | None = None
+    pressure_hpa: float | None = None
+    visibility_m: float | None = None
+    weather_code: int | None = None
+    source: str
+
+
+class IngestWeatherRequest(BaseModel):
+    site_ids: list[str] | None = Field(
+        default=None,
+        description="Limit ingestion to these site ids. Defaults to every monitored site.",
+    )
+    hours: int = Field(
+        default=48,
+        ge=1,
+        le=96,
+        description="How many forecast hours ahead to store, starting at the current UTC hour.",
+    )
+    past_days: int = Field(
+        default=1,
+        ge=0,
+        le=2,
+        description="Recent days included before today so trailing-hour features are available.",
+    )
+
+
+class SiteIngestResult(BaseModel):
+    site_id: str
+    site_name: str
+    fetched: int = 0
+    upserted: int = 0
+    first_observed_at: datetime | None = None
+    last_observed_at: datetime | None = None
+    error: str | None = None
+
+
+class IngestWeatherResponse(BaseModel):
+    source: Literal["open_meteo"] = "open_meteo"
+    sites_attempted: int
+    sites_succeeded: int
+    snapshots_upserted: int
+    results: list[SiteIngestResult]
+
+
+class NearestSiteOut(BaseModel):
+    site_id: str
+    site_name: str
+    distance_km: float
+
+
+class HazardOut(BaseModel):
+    id: str
+    source: str
+    external_id: str
+    category: str
+    title: str | None = None
+    severity: int | None = None
+    geometry: dict[str, Any]
+    occurred_at: datetime
+    closed_at: datetime | None = None
+    source_url: str | None = None
+    ingested_at: datetime | None = None
+    nearest_site: NearestSiteOut | None = None
+
+
+class IngestHazardsRequest(BaseModel):
+    limit: int = Field(
+        default=200,
+        ge=1,
+        le=500,
+        description="Maximum number of open EONET v3 events to request.",
+    )
+
+
+class IngestHazardsResponse(BaseModel):
+    source: Literal["nasa_eonet"] = "nasa_eonet"
+    fetched: int
+    parsed: int
+    upserted: int
+    skipped: int
+    site_impacts: int
+    hazards: list[HazardOut]
+
+
+class TopContributingFeatureOut(BaseModel):
+    feature: str
+    value: float
+    contribution: float
+    direction: Literal["increases_risk", "decreases_risk"]
+
+
+class RiskPredictionOut(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    site_id: str
+    model_version: str
+    pytorch_score: float
+    rule_baseline_score: float
+    risk_class: int
+    confidence: float | None = None
+    features: dict[str, Any] = Field(default_factory=dict)
+    top_contributing_features: list[TopContributingFeatureOut] = Field(default_factory=list)
+    window_end: datetime | None = None
+    created_at: datetime
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"] = "ok"
+    service: str = "vayuops-ai-service"
+    version: str
+    store: Literal["postgres", "sqlite"]
+    model_loaded: bool
