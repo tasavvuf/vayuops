@@ -1,6 +1,6 @@
 name: vayuops
 
-# Default `docker compose up` starts Postgres + ai-service (the working Phase 1 slice).
+# Default `docker compose up` starts Postgres + ai-service (the working ingestion + RAG slice).
 # `docker compose --profile full up` adds gateway and web once the console is built.
 # Local dev without Docker: leave DATABASE_URL empty and run the ai-service with uv.
 
@@ -32,12 +32,17 @@ services:
       SEED_SITES_PATH: /app/sample_data/seed_sites.json
       MODEL_DIR: /app/apps/ai-service/artifacts
       AUTO_SEED_SITES: "true"
+      # Keep the MiniLM download across container recreates.
+      RAG_EMBEDDING_CACHE_DIR: /app/data/huggingface
+    volumes:
+      - hf-cache:/app/data/huggingface
     ports:
       - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
-    mem_limit: 768m
+    # CPU PyTorch plus MiniLM; the opt-in cross-encoder reranker adds more.
+    mem_limit: 1280m
 
   gateway:
     profiles: ["full"]
@@ -69,3 +74,4 @@ services:
 
 volumes:
   pgdata:
+  hf-cache:
