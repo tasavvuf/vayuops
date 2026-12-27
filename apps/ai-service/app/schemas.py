@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class SiteOut(BaseModel):
@@ -191,3 +191,94 @@ class HealthResponse(BaseModel):
     version: str
     store: Literal["postgres", "sqlite"]
     model_loaded: bool
+
+
+class RagDocumentOut(BaseModel):
+    id: str
+    workspace_id: str
+    workspace_slug: str | None = None
+    title: str
+    source_filename: str | None = None
+    mime_type: str | None = None
+    checksum_sha256: str
+    page_count: int | None = None
+    status: str
+    chunk_count: int = 0
+    suspicious_chunk_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class RagIngestResponse(BaseModel):
+    document: RagDocumentOut
+    deduplicated: bool = Field(
+        description="True when the same PDF bytes already exist in this workspace."
+    )
+    chunks_created: int
+
+
+class RagCitationOut(BaseModel):
+    chunk_id: str
+    document_id: str
+    document_title: str
+    page_num: int | None = None
+    heading_path: str | None = None
+    excerpt: str
+    dense_rank: int | None = None
+    lexical_rank: int | None = None
+    rrf_score: float | None = None
+    dense_score: float | None = None
+    lexical_score: float | None = None
+    retrieval_score: float | None = None
+    rerank_score: float | None = None
+    source_verified: bool = Field(
+        description=(
+            "False when stored or freshly detected instruction-like patterns appear "
+            "in the chunk. True only means no pattern matched, never that the text is trusted."
+        )
+    )
+    injection_flags: list[str] = Field(default_factory=list)
+
+
+class RagSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    mode: Literal["dense", "lexical", "hybrid"] = "hybrid"
+    workspace: str = Field(default="default", min_length=1, max_length=64)
+    limit: int = Field(default=5, ge=1, le=20)
+    use_reranker: bool = Field(
+        default=False,
+        description=(
+            "Opt in to the cross-encoder reranker. Off by default because it "
+            "loads a second transformer model into RAM."
+        ),
+    )
+
+    @field_validator("query")
+    @classmethod
+    def _query_not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("query cannot be blank")
+        return cleaned
+
+    @field_validator("workspace")
+    @classmethod
+    def _normalize_workspace(cls, value: str) -> str:
+        return value.strip().lower()
+
+
+class RagSearchResponse(BaseModel):
+    query: str
+    mode: Literal["dense", "lexical", "hybrid"]
+    workspace: str
+    workspace_id: str
+    limit: int
+    use_reranker: bool
+    reranked: bool
+    citations: list[RagCitationOut]
+    untrusted_context: str
+    dense_candidates: int | None = None
+    lexical_candidates: int | None = None
+    latency_ms: float
+    embedding_model: str | None = None
+    reranker_model: str | None = None

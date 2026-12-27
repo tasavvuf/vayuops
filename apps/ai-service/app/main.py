@@ -5,8 +5,9 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from app import __version__
@@ -15,6 +16,15 @@ from app.ingestion.http import UpstreamError
 from app.ingestion.service import ingest_open_hazards, ingest_weather_for_sites
 from app.ml.predictor import RiskPredictor
 from app.ml.service import load_site_window, persist_prediction
+from app.rag.embeddings import EmbeddingModelError, get_embedder
+from app.rag.ingestion.pdf_parser import PdfExtractionError
+from app.rag.reranker import RerankerUnavailableError, get_reranker
+from app.rag.service import (
+    RagService,
+    UnsupportedMediaTypeError,
+    UploadTooLargeError,
+    WorkspaceNotFoundError,
+)
 from app.schemas import (
     HazardOut,
     HealthResponse,
@@ -24,6 +34,10 @@ from app.schemas import (
     IngestWeatherResponse,
     PredictRequest,
     PredictResponse,
+    RagDocumentOut,
+    RagIngestResponse,
+    RagSearchRequest,
+    RagSearchResponse,
     RiskPredictionOut,
     SiteOut,
     SiteSeedResponse,
@@ -40,6 +54,14 @@ def _store(request: Request) -> Store:
     if store is None:
         raise HTTPException(status_code=503, detail="service is still starting")
     return store
+
+
+def _rag_service(request: Request) -> RagService:
+    store = _store(request)
+    current: Settings = request.app.state.settings
+    embedder = getattr(request.app.state, "embedder", None) or get_embedder(current)
+    reranker = getattr(request.app.state, "reranker", None)
+    return RagService(store, current, embedder, reranker=reranker)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -70,6 +92,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 model_dir,
             )
         app.state.predictor = predictor
+        # Both wrappers are lazy: no torch import or model load until a dense
+        # search, ingest, or explicitly reranked request arrives.
+        app.state.embedder = get_embedder(cfg)
+        app.state.reranker = get_reranker(cfg)
         try:
             yield
         finally:
@@ -241,6 +267,84 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             window_end=result["window_end"],
             created_at=created_at,
         )
+
+    @app.post("/rag/ingest", response_model=RagIngestResponse)
+    async def rag_ingest(
+        request: Request,
+        file: Annotated[UploadFile, File(description="SOP PDF, max rag_max_upload_mb")],
+        workspace: Annotated[str, Form(description="Workspace slug")] = "default",
+        title: Annotated[str | None, Form(description="Optional title override")] = None,
+        chunk_size: Annotated[
+            int | None, Form(description="Optional token budget per chunk")
+        ] = None,
+        chunk_overlap: Annotated[
+            int | None, Form(description="Optional overlap tokens between chunks")
+        ] = None,
+    ) -> RagIngestResponse:
+        current: Settings = request.app.state.settings
+        service = _rag_service(request)
+        max_bytes = current.rag_max_upload_mb * 1024 * 1024
+        try:
+            data = await file.read(max_bytes + 1)
+        finally:
+            await file.close()
+        try:
+            result = service.ingest_pdf(
+                workspace_slug=workspace,
+                filename=file.filename,
+                content_type=file.content_type,
+                data=data,
+                title=title,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+            )
+        except UnsupportedMediaTypeError as exc:
+            raise HTTPException(status_code=415, detail=str(exc)) from exc
+        except UploadTooLargeError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
+        except PdfExtractionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except EmbeddingModelError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return RagIngestResponse.model_validate(result)
+
+    @app.get("/rag/documents", response_model=list[RagDocumentOut])
+    def rag_documents(
+        request: Request,
+        workspace: str = Query("default", min_length=1, max_length=64),
+        limit: int = Query(100, ge=1, le=200),
+    ) -> list[RagDocumentOut]:
+        service = _rag_service(request)
+        try:
+            rows = service.list_documents(workspace_slug=workspace, limit=limit)
+        except WorkspaceNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return [RagDocumentOut.model_validate(row) for row in rows]
+
+    @app.post("/rag/search", response_model=RagSearchResponse)
+    def rag_search(request: Request, payload: RagSearchRequest) -> RagSearchResponse:
+        service = _rag_service(request)
+        try:
+            result = service.search(
+                workspace_slug=payload.workspace,
+                query=payload.query,
+                mode=payload.mode,
+                limit=payload.limit,
+                use_reranker=payload.use_reranker,
+            )
+        except WorkspaceNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except RerankerUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except EmbeddingModelError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return RagSearchResponse.model_validate(result)
 
     return app
 

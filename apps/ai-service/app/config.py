@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     rag_candidate_limit: int = 20
     rag_dense_weight: float = 1.0
     rag_lexical_weight: float = 1.0
+    # Optional cross-encoder reranker. Disabled per request unless
+    # use_reranker=true; loading a second transformer is a deliberate RAM cost.
+    rag_reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    rag_reranker_batch_size: int = 16
 
     auto_seed_sites: bool = True
     log_level: str = "INFO"
