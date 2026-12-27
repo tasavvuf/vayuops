@@ -993,7 +993,7 @@ def main(argv: list[str] | None = None) -> int:
     if visibility_missing:
         missing_note = (
             f"{visibility_missing} of {total_hourly} archived hourly rows have no visibility "
-            "value (mostly Rotterdam, where the archive omits visibility for long stretches)."
+            "value (all in Rotterdam, where the archive omits visibility for long stretches)."
         )
     else:
         missing_note = "No visibility values were missing in the archive files."

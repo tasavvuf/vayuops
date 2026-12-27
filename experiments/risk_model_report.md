@@ -42,7 +42,7 @@ Chronological split on global window-end timestamps (all sites share one time ax
 | Validation | 7836 | 6877 (87.8%) | 755 (9.6%) | 204 (2.6%) |
 | Test | 7836 | 7179 (91.6%) | 412 (5.3%) | 245 (3.1%) |
 
-Missing archive fields: 21768 of 157824 archived hourly rows have no visibility value (mostly Rotterdam, where the archive omits visibility for long stretches). Missing feature values are filled with training-split medians before standardization.
+Missing archive fields: 21768 of 157824 archived hourly rows have no visibility value (all in Rotterdam, where the archive omits visibility for long stretches). Missing feature values are filled with training-split medians before standardization.
 
 ## Features
 
@@ -74,7 +74,7 @@ Missing archive fields: 21768 of 157824 archived hourly rows have no visibility 
 | Class weights (nominal / watch / severe) | 0.049 / 0.610 / 2.341 |
 | Decision cutoffs (watch / severe) | 0.91 / 0.87 (validation-tuned) |
 | Random seed | 42 |
-| Training time (CPU) | 4.1s |
+| Training time (CPU) | 4.3s |
 | Checkpoint size | 21.5 KiB |
 
 ## Results on the held-out test split
