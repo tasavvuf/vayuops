@@ -131,6 +131,34 @@ def distance_to_polygon_km(lat: float, lon: float, ring: Ring) -> float:
     return best
 
 
+def normalize_point(coordinates: Any) -> list[float]:
+    """Validate a GeoJSON Point coordinate and return [lon, lat] floats."""
+
+    if not isinstance(coordinates, Sequence) or isinstance(coordinates, (str, bytes)):
+        raise ValueError("Point coordinates must be a [lon, lat] pair")
+    lon, lat = _as_lon_lat(coordinates)
+    return [lon, lat]
+
+
+def normalize_polygon(coordinates: Any) -> list[list[list[float]]]:
+    """Validate a GeoJSON Polygon and return its closed exterior ring.
+
+    Holes and extra rings are dropped. Output shape is [[[lon, lat], ...]].
+    """
+
+    if (
+        not isinstance(coordinates, Sequence)
+        or isinstance(coordinates, (str, bytes))
+        or len(coordinates) == 0
+    ):
+        raise ValueError("Polygon coordinates must contain at least one ring")
+    exterior = coordinates[0]
+    if not isinstance(exterior, Sequence) or isinstance(exterior, (str, bytes)):
+        raise ValueError("Polygon exterior ring must be a list of points")
+    ring = normalize_ring(exterior)
+    return [[[lon, lat] for lon, lat in ring]]
+
+
 def geometry_distance_km(
     lat: float,
     lon: float,
@@ -140,19 +168,12 @@ def geometry_distance_km(
     """Distance in km from a site to an EONET/GeoJSON Point or Polygon."""
 
     if geometry_type == "Point":
-        if not isinstance(coordinates, Sequence) or isinstance(coordinates, (str, bytes)):
-            raise ValueError("Point coordinates must be a [lon, lat] pair")
-        plon, plat = _as_lon_lat(coordinates)
+        plon, plat = normalize_point(coordinates)
         return haversine_km(lat, lon, plat, plon)
 
     if geometry_type == "Polygon":
-        if (
-            not isinstance(coordinates, Sequence)
-            or isinstance(coordinates, (str, bytes))
-            or len(coordinates) == 0
-        ):
-            raise ValueError("Polygon coordinates must contain at least one ring")
-        ring = normalize_ring(coordinates[0])
+        exterior = normalize_polygon(coordinates)[0]
+        ring: Ring = [(point[0], point[1]) for point in exterior]
         return distance_to_polygon_km(lat, lon, ring)
 
     raise ValueError(f"unsupported geometry type: {geometry_type}")
