@@ -1,0 +1,71 @@
+name: vayuops
+
+# Default `docker compose up` starts Postgres + ai-service (the working Phase 1 slice).
+# `docker compose --profile full up` adds gateway and web once the console is built.
+# Local dev without Docker: leave DATABASE_URL empty and run the ai-service with uv.
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-vayuops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vayuops}
+      POSTGRES_DB: ${POSTGRES_DB:-vayuops}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/sql/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vayuops} -d ${POSTGRES_DB:-vayuops}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 512m
+
+  ai-service:
+    build:
+      context: .
+      dockerfile: apps/ai-service/Dockerfile
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vayuops}:${POSTGRES_PASSWORD:-vayuops}@postgres:5432/${POSTGRES_DB:-vayuops}
+      SEED_SITES_PATH: /app/sample_data/seed_sites.json
+      MODEL_DIR: /app/apps/ai-service/artifacts
+      AUTO_SEED_SITES: "true"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 768m
+
+  gateway:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: apps/gateway/Dockerfile
+    environment:
+      PORT: 8080
+      AI_SERVICE_URL: http://ai-service:8000
+      WEB_ORIGIN: http://localhost:3000
+    ports:
+      - "8080:8080"
+    depends_on:
+      - ai-service
+    mem_limit: 256m
+
+  web:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      NEXT_PUBLIC_GATEWAY_URL: http://localhost:8080
+    ports:
+      - "3000:3000"
+    depends_on:
+      - gateway
+    mem_limit: 512m
+
+volumes:
+  pgdata:
