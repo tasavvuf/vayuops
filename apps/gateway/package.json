@@ -1,6 +1,6 @@
 {
   "name": "@vayuops/gateway",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "VayuOps API gateway: auth, approvals, webhook delivery, and AI proxy",
   "license": "MIT",
