@@ -7,6 +7,7 @@ import torch
 
 from app.ml.features import FEATURE_NAMES
 from app.ml.model import (
+    DecisionThresholds,
     FeatureScaler,
     RiskMLP,
     fit_feature_scaler,
@@ -65,6 +66,22 @@ def test_feature_scaler_validates_shape_and_round_trips_json(tmp_path: Path) -> 
     assert load_scaler(path) == scaler
     with pytest.raises(ValueError, match="non-empty"):
         fit_feature_scaler(np.zeros((0, 2)), ("a", "b"))
+
+
+def test_decision_thresholds_classify_and_round_trip() -> None:
+    thresholds = DecisionThresholds(watch=0.4, severe=0.6)
+    assert thresholds.classify([0.7, 0.2, 0.1]) == 0  # P(watch+) = 0.3 < 0.4
+    assert thresholds.classify([0.4, 0.5, 0.1]) == 1  # P(watch+) = 0.6 >= 0.4
+    assert thresholds.classify([0.1, 0.5, 0.4]) == 1  # P(severe) = 0.4 < 0.6
+    assert thresholds.classify([0.1, 0.3, 0.6]) == 2  # P(severe) = 0.6 >= 0.6
+    assert DecisionThresholds.from_dict(thresholds.to_dict()) == thresholds
+
+    with pytest.raises(ValueError, match="watch threshold"):
+        DecisionThresholds(watch=1.2, severe=0.5)
+    with pytest.raises(ValueError, match="severe threshold"):
+        DecisionThresholds(watch=0.5, severe=float("nan"))
+    with pytest.raises(ValueError, match="3 class probabilities"):
+        thresholds.classify([0.2, 0.8])
 
 
 def test_risk_mlp_output_shape_and_eval_determinism() -> None:

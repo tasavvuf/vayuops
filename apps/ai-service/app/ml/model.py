@@ -63,6 +63,40 @@ class RiskMLP(nn.Module):
 
 
 @dataclass(frozen=True)
+class DecisionThresholds:
+    """Probability thresholds that turn class probabilities into a risk class.
+
+    Tuned on the validation split to maximize macro F1 after class-weighted
+    training. Severe wins when ``P(severe) >= severe``; watch applies when
+    ``P(watch) + P(severe) >= watch``; otherwise the class is nominal.
+    """
+
+    watch: float
+    severe: float
+
+    def __post_init__(self) -> None:
+        for name, value in (("watch", self.watch), ("severe", self.severe)):
+            if not np.isfinite(value) or not 0.0 <= value <= 1.0:
+                raise ValueError(f"{name} threshold must be in [0, 1]")
+
+    def classify(self, probabilities: Sequence[float]) -> int:
+        if len(probabilities) != NUM_CLASSES:
+            raise ValueError(f"expected {NUM_CLASSES} class probabilities")
+        if float(probabilities[2]) >= self.severe:
+            return 2
+        if float(probabilities[1]) + float(probabilities[2]) >= self.watch:
+            return 1
+        return 0
+
+    def to_dict(self) -> dict[str, float]:
+        return {"watch": float(self.watch), "severe": float(self.severe)}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DecisionThresholds:
+        return cls(watch=float(data["watch"]), severe=float(data["severe"]))
+
+
+@dataclass(frozen=True)
 class FeatureScaler:
     """Imputation medians plus z-score statistics fitted on the training split."""
 

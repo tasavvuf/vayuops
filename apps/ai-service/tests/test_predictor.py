@@ -14,7 +14,12 @@ from app.ml.predictor import RiskPredictor
 START = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
 
 
-def _write_artifacts(directory: Path, *, seed: int = 7) -> Path:
+def _write_artifacts(
+    directory: Path,
+    *,
+    seed: int = 7,
+    metadata: dict | None = None,
+) -> Path:
     rng = np.random.default_rng(seed)
     training = rng.normal(size=(64, len(FEATURE_NAMES)))
     training[0, 0] = np.nan
@@ -26,7 +31,7 @@ def _write_artifacts(directory: Path, *, seed: int = 7) -> Path:
         model=model,
         scaler=scaler,
         model_version="risk_mlp_test",
-        metadata={"note": "unit test artifacts"},
+        metadata=metadata or {"note": "unit test artifacts"},
     )
     save_scaler(directory / "scaler.json", scaler)
     return directory
@@ -83,6 +88,7 @@ def test_predict_returns_consistent_contract_and_is_deterministic(tmp_path: Path
     assert math.isclose(result["confidence"], max(probabilities), rel_tol=1e-6)
     assert math.isclose(result["pytorch_score"], probabilities[1] + probabilities[2], rel_tol=1e-6)
     assert result["risk_class"] == int(np.argmax(probabilities))
+    assert result["confidence"] == probabilities[result["risk_class"]]
 
     expected_baseline = baseline_from_rows(rows)
     assert result["rule_baseline_score"] == expected_baseline["rule_baseline_score"]
@@ -130,6 +136,22 @@ def test_predict_rejects_short_windows_and_empty_input(tmp_path: Path) -> None:
         predictor.predict(_rows(5))
     with pytest.raises(ValueError, match="at least 12"):
         predictor.predict(_rows(11))
+
+
+def test_predict_uses_decision_thresholds_from_checkpoint_metadata(tmp_path: Path) -> None:
+    never = tmp_path / "never"
+    always = tmp_path / "always"
+    _write_artifacts(never, metadata={"decision_thresholds": {"watch": 1.0, "severe": 1.0}})
+    _write_artifacts(always, metadata={"decision_thresholds": {"watch": 1.0, "severe": 0.0}})
+
+    rows = _rows()
+    result_never = RiskPredictor.from_artifacts(never).predict(rows)
+    result_always = RiskPredictor.from_artifacts(always).predict(rows)
+    assert result_never["risk_class"] == 0
+    assert result_never["confidence"] == result_never["probabilities"][0]
+    assert result_always["risk_class"] == 2
+    assert result_always["confidence"] == result_always["probabilities"][2]
+    assert result_never["probabilities"] == result_always["probabilities"]
 
 
 def test_predict_top_k_validation_and_custom_thresholds(tmp_path: Path) -> None:

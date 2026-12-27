@@ -27,7 +27,13 @@ from app.ml.features import (
     normalize_rows,
     to_hourly_grid,
 )
-from app.ml.model import FeatureScaler, RiskMLP, load_checkpoint, load_scaler
+from app.ml.model import (
+    DecisionThresholds,
+    FeatureScaler,
+    RiskMLP,
+    load_checkpoint,
+    load_scaler,
+)
 
 TOP_FEATURES = 5
 
@@ -35,7 +41,14 @@ TOP_FEATURES = 5
 class RiskPredictor:
     """Inference wrapper around the saved MLP, scaler, and rule baseline."""
 
-    def __init__(self, model: RiskMLP, scaler: FeatureScaler, *, model_version: str) -> None:
+    def __init__(
+        self,
+        model: RiskMLP,
+        scaler: FeatureScaler,
+        *,
+        model_version: str,
+        decision_thresholds: DecisionThresholds | None = None,
+    ) -> None:
         if tuple(scaler.feature_names) != FEATURE_NAMES:
             raise ValueError("scaler feature_names do not match the model feature order")
         if model.input_dim != len(FEATURE_NAMES):
@@ -43,6 +56,8 @@ class RiskPredictor:
         self.model = model.eval()
         self.scaler = scaler
         self.model_version = model_version
+        # None keeps plain argmax behavior for artifacts trained without thresholds.
+        self.decision_thresholds = decision_thresholds
 
     @classmethod
     def from_artifacts(cls, model_dir: Path | str) -> RiskPredictor:
@@ -57,7 +72,19 @@ class RiskPredictor:
         checkpoint_features = tuple(str(name) for name in payload.get("feature_names", []))
         if checkpoint_features != scaler.feature_names:
             raise ValueError("checkpoint feature_names and scaler.json do not match")
-        return cls(model, scaler, model_version=str(payload.get("model_version", "unknown")))
+        metadata = payload.get("metadata") or {}
+        raw_thresholds = metadata.get("decision_thresholds") if isinstance(metadata, dict) else None
+        thresholds = (
+            DecisionThresholds.from_dict(raw_thresholds)
+            if isinstance(raw_thresholds, dict)
+            else None
+        )
+        return cls(
+            model,
+            scaler,
+            model_version=str(payload.get("model_version", "unknown")),
+            decision_thresholds=thresholds,
+        )
 
     @staticmethod
     def artifacts_exist(model_dir: Path | str) -> bool:
@@ -102,8 +129,12 @@ class RiskPredictor:
         logits = self.model(inputs)
         probabilities = torch.softmax(logits, dim=-1)[0]
         risk_score = probabilities[1] + probabilities[2]
-        risk_class = int(torch.argmax(probabilities).item())
-        confidence = float(probabilities[risk_class].item())
+        probability_list = [float(value) for value in probabilities.tolist()]
+        if self.decision_thresholds is not None:
+            risk_class = self.decision_thresholds.classify(probability_list)
+        else:
+            risk_class = int(torch.argmax(probabilities).item())
+        confidence = probability_list[risk_class]
 
         (gradient,) = torch.autograd.grad(risk_score, inputs)
         contributions = (gradient[0] * inputs.detach()[0]).detach().cpu().numpy()
@@ -130,9 +161,6 @@ class RiskPredictor:
         for index, name in enumerate(FEATURE_NAMES):
             value = float(raw_vector[index])
             sanitized_features[name] = value if math.isfinite(value) else None
-
-        with torch.no_grad():
-            probability_list = [float(value) for value in probabilities.tolist()]
 
         return {
             "pytorch_score": float(risk_score.item()),
