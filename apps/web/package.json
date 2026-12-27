@@ -1,0 +1,13 @@
+{
+  "name": "@vayuops/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "VayuOps operator console. Next.js app lands in Phase 4; this placeholder keeps the workspace graph valid.",
+  "license": "MIT",
+  "scripts": {
+    "build": "echo \"web app is scaffolded in phase 4\"",
+    "lint": "echo \"web app is scaffolded in phase 4\"",
+    "typecheck": "echo \"web app is scaffolded in phase 4\"",
+    "test": "echo \"web app is scaffolded in phase 4\""
+  }
+}
