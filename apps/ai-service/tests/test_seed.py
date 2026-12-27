@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.config import REPO_ROOT, Settings
+from app.ml.rubric import DEFAULT_RISK_THRESHOLDS
 from app.seed import ensure_seed_sites, load_seed_sites, seed_sites
 from app.store import SQLiteStore
 
@@ -29,6 +30,7 @@ def test_seed_file_has_six_real_sites() -> None:
         thresholds = site["risk_thresholds"]
         assert thresholds["wind_gust_watch_kmh"] < thresholds["wind_gust_severe_kmh"]
         assert thresholds["visibility_watch_m"] > thresholds["visibility_severe_m"]
+        assert thresholds == DEFAULT_RISK_THRESHOLDS
         assert site["site_type"]
 
 
