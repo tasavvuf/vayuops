@@ -30,10 +30,23 @@ class Settings(BaseSettings):
     http_backoff_base_seconds: float = 0.5
 
     open_meteo_forecast_url: str = "https://api.open-meteo.com/v1/forecast"
-    open_meteo_historical_url: str = (
-        "https://historical-forecast-api.open-meteo.com/v1/forecast"
-    )
+    open_meteo_historical_url: str = "https://historical-forecast-api.open-meteo.com/v1/forecast"
     eonet_events_url: str = "https://eonet.gsfc.nasa.gov/api/v3/events"
+
+    # SOP ingestion and hybrid retrieval. The embedding model loads lazily on
+    # the first dense request; lexical-only search never touches it.
+    rag_embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    rag_embedding_cache_dir: Path | None = None
+    rag_embedding_batch_size: int = 32
+    rag_embedding_device: str = "cpu"
+    rag_max_upload_mb: int = 10
+    rag_max_pdf_pages: int = 60
+    rag_chunk_size_tokens: int = 450
+    rag_chunk_overlap_tokens: int = 60
+    rag_rrf_k: int = 60
+    rag_candidate_limit: int = 20
+    rag_dense_weight: float = 1.0
+    rag_lexical_weight: float = 1.0
 
     auto_seed_sites: bool = True
     log_level: str = "INFO"
@@ -45,7 +58,13 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("local_db_path", "seed_sites_path", "model_dir", mode="before")
+    @field_validator(
+        "local_db_path",
+        "seed_sites_path",
+        "model_dir",
+        "rag_embedding_cache_dir",
+        mode="before",
+    )
     @classmethod
     def _blank_path_is_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
@@ -64,6 +83,9 @@ class Settings(BaseSettings):
 
     def resolved_model_dir(self) -> Path:
         return self.model_dir or SERVICE_ROOT / "artifacts"
+
+    def resolved_embedding_cache_dir(self) -> Path:
+        return self.rag_embedding_cache_dir or SERVICE_ROOT / "data" / "huggingface"
 
 
 @lru_cache(maxsize=1)
