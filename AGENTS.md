@@ -40,7 +40,7 @@ Read `DESIGN.md` before touching anything under `apps/web`. It fixes the palette
 ```bash
 # Python service
 cd apps/ai-service
-uv sync --extra dev
+uv sync
 uv run pytest
 uv run uvicorn app.main:app --reload --port 8000
 
