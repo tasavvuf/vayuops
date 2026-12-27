@@ -119,3 +119,86 @@ def test_cli_ingest_weather_and_hazards_with_fakes(tmp_path: Path, monkeypatch, 
 
     assert cli.main(["predictions"], settings) == 0
     assert "no risk predictions stored" in capsys.readouterr().out
+
+
+def _write_fake_artifacts(directory: Path) -> None:
+    import numpy as np
+    import torch
+
+    from app.ml.features import FEATURE_NAMES
+    from app.ml.model import RiskMLP, fit_feature_scaler, save_checkpoint, save_scaler
+
+    rng = np.random.default_rng(9)
+    scaler = fit_feature_scaler(rng.normal(size=(32, len(FEATURE_NAMES))), FEATURE_NAMES)
+    torch.manual_seed(9)
+    model = RiskMLP(len(FEATURE_NAMES), hidden_dims=(8,), dropout=0.0)
+    save_checkpoint(
+        directory / "model.pt",
+        model=model,
+        scaler=scaler,
+        model_version="risk_mlp_cli_test",
+    )
+    save_scaler(directory / "scaler.json", scaler)
+
+
+def test_cli_predict_scores_stored_window_and_stores_prediction(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    settings = _settings(tmp_path)
+    _write_fake_artifacts(tmp_path / "artifacts")
+    assert cli.main(["seed"], settings) == 0
+    capsys.readouterr()
+
+    store = cli.create_store(settings)
+    try:
+        site = cli._resolve_site(store, "Mundra Port")
+        end = datetime(2026, 12, 27, 13, 0, tzinfo=UTC)
+        store.upsert_weather_snapshots(
+            site["id"],
+            [
+                {
+                    "observed_at": end - timedelta(hours=19 - index),
+                    "temp_c": 28.0,
+                    "wind_kmh": 18.0,
+                    "wind_gust_kmh": 70.0 if index == 19 else 30.0,
+                    "precip_mm": 0.0,
+                    "pressure_hpa": 1010.0,
+                    "visibility_m": 24000.0,
+                    "weather_code": 2,
+                    "raw": {},
+                }
+                for index in range(20)
+            ],
+        )
+    finally:
+        store.close()
+
+    async def fail_fetch(*args, **kwargs):
+        raise AssertionError("live fetch should not run when snapshots cover the window")
+
+    monkeypatch.setattr("app.ml.service.fetch_live_forecast", fail_fetch)
+    assert (
+        cli.main(["predict", "--site", "Mundra Port", "--now", "2026-12-27T13:25:00Z"], settings)
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "site: Mundra Port" in out
+    assert "window_end: 2026-12-27T13:00:00Z  source: stored" in out
+    assert "risk_class:" in out
+    assert "rule_baseline: 0.3333" in out
+    assert "top features:" in out
+    assert "stored prediction" in out
+
+    assert cli.main(["predictions"], settings) == 0
+    predictions_out = capsys.readouterr().out
+    assert "risk_mlp_cli_test" in predictions_out
+
+    missing = Settings(
+        _env_file=None,
+        database_url=None,
+        local_db_path=tmp_path / "cli.db",
+        model_dir=tmp_path / "no-artifacts",
+        auto_seed_sites=False,
+    )
+    assert cli.main(["predict", "--site", "Mundra Port"], missing) == 1
+    assert "artifacts not found" in capsys.readouterr().err

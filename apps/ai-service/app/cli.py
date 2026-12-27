@@ -8,6 +8,7 @@ Run from apps/ai-service:
     uv run python -m app.cli sites
     uv run python -m app.cli snapshots --site "Mundra Port" --limit 12
     uv run python -m app.cli hazards --max-distance-km 500
+    uv run python -m app.cli predict --site "Mundra Port"
     uv run python -m app.cli predictions
 
 The CLI reads the same Settings as the HTTP service (DATABASE_URL or the local
@@ -20,12 +21,18 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 from app.config import Settings, get_settings
+from app.ingestion.http import UpstreamError
 from app.ingestion.service import ingest_open_hazards, ingest_weather_for_sites
+from app.ml.predictor import RiskPredictor
+from app.ml.service import load_site_window, persist_prediction
 from app.seed import seed_sites
 from app.store import Store, create_store
+
+CLASS_LABELS = ("nominal", "watch", "severe")
 
 
 def _print_table(headers: Sequence[str], rows: Sequence[Sequence[Any]]) -> None:
@@ -148,9 +155,7 @@ def _cmd_predictions(store: Store, _settings: Settings, args: argparse.Namespace
     return 0
 
 
-def _cmd_ingest_weather(
-    store: Store, settings: Settings, args: argparse.Namespace
-) -> int:
+def _cmd_ingest_weather(store: Store, settings: Settings, args: argparse.Namespace) -> int:
     site_ids: list[str] | None = None
     if args.site:
         site_ids = [_resolve_site(store, query)["id"] for query in args.site]
@@ -182,6 +187,60 @@ def _cmd_ingest_hazards(store: Store, settings: Settings, args: argparse.Namespa
         f"fetched={result.fetched} parsed={result.parsed} upserted={result.upserted} "
         f"skipped={result.skipped} site_impacts={result.site_impacts}"
     )
+    return 0
+
+
+def _parse_now(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    return datetime.fromisoformat(text)
+
+
+def _cmd_predict(store: Store, settings: Settings, args: argparse.Namespace) -> int:
+    model_dir = settings.resolved_model_dir()
+    if not RiskPredictor.artifacts_exist(model_dir):
+        print(
+            f"risk model artifacts not found in {model_dir}; "
+            "run experiments/train_risk_model.py first",
+            file=sys.stderr,
+        )
+        return 1
+    site = _resolve_site(store, args.site)
+    predictor = RiskPredictor.from_artifacts(model_dir)
+    try:
+        rows, origin = asyncio.run(
+            load_site_window(store, settings, site, now=_parse_now(args.now))
+        )
+    except (UpstreamError, ValueError) as exc:
+        print(f"could not load weather window: {exc}", file=sys.stderr)
+        return 2
+    try:
+        result = predictor.predict(rows, thresholds=site["risk_thresholds"])
+    except ValueError as exc:
+        print(f"could not score window: {exc}", file=sys.stderr)
+        return 2
+
+    prediction_id = persist_prediction(store, site["id"], result)
+    window_end = result["window_end"].isoformat().replace("+00:00", "Z")
+    risk_class = int(result["risk_class"])
+    print(f"site: {site['name']} ({site['id']})")
+    print(f"window_end: {window_end}  source: {origin}")
+    print(
+        f"risk_class: {CLASS_LABELS[risk_class]} ({risk_class})  "
+        f"pytorch_score: {result['pytorch_score']:.4f}  "
+        f"confidence: {result['confidence']:.4f}  "
+        f"rule_baseline: {result['rule_baseline_score']:.4f}"
+    )
+    print("top features:")
+    for item in result["top_contributing_features"]:
+        print(
+            f"  {item['feature']} = {item['value']:.3f}  "
+            f"({item['contribution']:+.4f}, {item['direction']})"
+        )
+    print(f"stored prediction {prediction_id}")
     return 0
 
 
@@ -218,6 +277,18 @@ def build_parser() -> argparse.ArgumentParser:
     eonet = sub.add_parser("ingest-hazards", help="Fetch open NASA EONET v3 events")
     eonet.add_argument("--limit", type=int, default=200)
     eonet.set_defaults(func=_cmd_ingest_hazards)
+
+    predict = sub.add_parser(
+        "predict",
+        help="Score a site's trailing 18h window using stored snapshots or a live fetch",
+    )
+    predict.add_argument("--site", required=True, help="Site id or exact site name")
+    predict.add_argument(
+        "--now",
+        default=None,
+        help="Score as of this ISO-8601 UTC hour instead of the current clock hour",
+    )
+    predict.set_defaults(func=_cmd_predict)
 
     return parser
 

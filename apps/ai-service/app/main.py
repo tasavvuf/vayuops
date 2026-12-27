@@ -1,9 +1,10 @@
-"""VayuOps AI service: ingestion endpoints and (from Phase 1) risk prediction."""
+"""VayuOps AI service: ingestion and risk prediction endpoints."""
 
 from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -12,6 +13,8 @@ from app import __version__
 from app.config import Settings, get_settings
 from app.ingestion.http import UpstreamError
 from app.ingestion.service import ingest_open_hazards, ingest_weather_for_sites
+from app.ml.predictor import RiskPredictor
+from app.ml.service import load_site_window, persist_prediction
 from app.schemas import (
     HazardOut,
     HealthResponse,
@@ -19,6 +22,8 @@ from app.schemas import (
     IngestHazardsResponse,
     IngestWeatherRequest,
     IngestWeatherResponse,
+    PredictRequest,
+    PredictResponse,
     RiskPredictionOut,
     SiteOut,
     SiteSeedResponse,
@@ -51,7 +56,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if seeded:
             logger.info("seeded %d operational sites", seeded)
         app.state.store = store
-        app.state.predictor = None  # loaded from artifacts once the risk model exists
+        predictor: RiskPredictor | None = None
+        model_dir = cfg.resolved_model_dir()
+        if RiskPredictor.artifacts_exist(model_dir):
+            try:
+                predictor = RiskPredictor.from_artifacts(model_dir)
+                logger.info("loaded risk model %s from %s", predictor.model_version, model_dir)
+            except Exception:
+                logger.exception("failed to load risk model artifacts from %s", model_dir)
+        else:
+            logger.warning(
+                "risk model artifacts not found in %s; /ml/predict will return 503",
+                model_dir,
+            )
+        app.state.predictor = predictor
         try:
             yield
         finally:
@@ -170,6 +188,59 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> list[RiskPredictionOut]:
         rows = _store(request).list_risk_predictions(site_id=site_id, limit=limit)
         return [RiskPredictionOut.model_validate(row) for row in rows]
+
+    @app.post("/ml/predict", response_model=PredictResponse)
+    async def predict_risk(request: Request, payload: PredictRequest) -> PredictResponse:
+        store = _store(request)
+        current: Settings = request.app.state.settings
+        predictor: RiskPredictor | None = getattr(request.app.state, "predictor", None)
+        if predictor is None:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "risk model artifacts are not loaded; run "
+                    "experiments/train_risk_model.py and restart the service"
+                ),
+            )
+
+        site = None
+        if payload.site_id is not None:
+            site = store.get_site(payload.site_id)
+            if site is None:
+                raise HTTPException(status_code=404, detail=f"unknown site: {payload.site_id}")
+
+        if payload.window is not None:
+            rows = [observation.model_dump() for observation in payload.window]
+        else:
+            if site is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="provide site_id to use stored/live data, or pass an explicit window",
+                )
+            rows, _origin = await load_site_window(store, current, site)
+
+        thresholds = site["risk_thresholds"] if site is not None else None
+        try:
+            result = predictor.predict(rows, thresholds=thresholds)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        created_at = datetime.now(UTC)
+        prediction_id = persist_prediction(store, site["id"], result) if site is not None else None
+        return PredictResponse(
+            id=prediction_id,
+            site_id=None if site is None else site["id"],
+            model_version=result["model_version"],
+            pytorch_score=result["pytorch_score"],
+            rule_baseline_score=result["rule_baseline_score"],
+            risk_class=result["risk_class"],
+            confidence=result["confidence"],
+            probabilities=result["probabilities"],
+            features=result["features"],
+            top_contributing_features=result["top_contributing_features"],
+            window_end=result["window_end"],
+            created_at=created_at,
+        )
 
     return app
 

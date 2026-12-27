@@ -139,6 +139,52 @@ class RiskPredictionOut(BaseModel):
     created_at: datetime
 
 
+class WeatherObservationIn(BaseModel):
+    """One hourly observation supplied directly to ``POST /ml/predict``."""
+
+    observed_at: datetime
+    temp_c: float | None = None
+    wind_kmh: float | None = None
+    wind_gust_kmh: float | None = None
+    precip_mm: float | None = None
+    pressure_hpa: float | None = None
+    visibility_m: float | None = None
+    weather_code: int | None = None
+
+
+class PredictRequest(BaseModel):
+    site_id: str | None = Field(
+        default=None,
+        description="Monitored site id. Required unless an explicit window is supplied.",
+    )
+    window: list[WeatherObservationIn] | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Explicit hourly rows, oldest first. When omitted, the service reads stored "
+            "snapshots for site_id and falls back to a live Open-Meteo fetch."
+        ),
+    )
+
+
+class PredictResponse(BaseModel):
+    id: str | None = Field(
+        default=None,
+        description="Stored prediction id; null when scored without a site_id.",
+    )
+    site_id: str | None = None
+    model_version: str
+    pytorch_score: float = Field(ge=0.0, le=1.0)
+    rule_baseline_score: float = Field(ge=0.0, le=1.0)
+    risk_class: int = Field(ge=0, le=2)
+    confidence: float = Field(ge=0.0, le=1.0)
+    probabilities: list[float]
+    features: dict[str, float | None] = Field(default_factory=dict)
+    top_contributing_features: list[TopContributingFeatureOut] = Field(default_factory=list)
+    window_end: datetime
+    created_at: datetime
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     service: str = "vayuops-ai-service"
