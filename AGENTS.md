@@ -7,7 +7,7 @@ VayuOps is an extreme-weather and satellite-disruption operations agent for port
 | Path | Role |
 | --- | --- |
 | `apps/web` | Next.js operator console (Phase 4) |
-| `apps/gateway` | Node.js + Express + TypeScript API gateway: auth, approvals, webhook delivery, AI proxy (Phase 2) |
+| `apps/gateway` | Node.js + Express + TypeScript API gateway: auth, approvals, webhook delivery, AI proxy (Phase 3) |
 | `apps/ai-service` | Python FastAPI service: ingestion, PyTorch risk model, hybrid pgvector RAG, LangGraph agent |
 | `packages/shared-types` | TypeScript contracts shared by web and gateway |
 | `infra/sql` | Postgres + pgvector schema |
