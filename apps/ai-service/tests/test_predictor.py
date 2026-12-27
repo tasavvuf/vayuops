@@ -154,6 +154,21 @@ def test_predict_uses_decision_thresholds_from_checkpoint_metadata(tmp_path: Pat
     assert result_never["probabilities"] == result_always["probabilities"]
 
 
+def test_committed_artifacts_load_and_score_a_calm_window() -> None:
+    from app.config import SERVICE_ROOT
+
+    artifacts = SERVICE_ROOT / "artifacts"
+    assert RiskPredictor.artifacts_exist(artifacts)
+    predictor = RiskPredictor.from_artifacts(artifacts)
+    result = predictor.predict(_rows())
+    assert result["model_version"] == "risk_mlp_v1"
+    assert result["window_end"] == START + timedelta(hours=23)
+    assert 0.0 <= result["pytorch_score"] <= 1.0
+    assert result["risk_class"] in (0, 1, 2)
+    assert len(result["top_contributing_features"]) == 5
+    assert math.isclose(sum(result["probabilities"]), 1.0, rel_tol=1e-5)
+
+
 def test_predict_top_k_validation_and_custom_thresholds(tmp_path: Path) -> None:
     predictor = RiskPredictor.from_artifacts(_write_artifacts(tmp_path))
     rows = _rows()

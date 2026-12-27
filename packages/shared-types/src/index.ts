@@ -118,7 +118,9 @@ export interface RiskPrediction {
   rule_baseline_score: number;
   risk_class: RiskClass;
   confidence: number | null;
-  features?: Record<string, number>;
+  /** Present on POST /ml/predict responses; softmax [P(nominal), P(watch), P(severe)]. */
+  probabilities?: number[];
+  features?: Record<string, number | null>;
   top_contributing_features: TopContributingFeature[];
   window_end?: string | null;
   created_at?: string;
