@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGateway, type Gateway } from "../src/app.js";
 import { insertFeedback } from "../src/services/feedback.js";
 import { bearer, seedTenant, testEnv, type TestTenant } from "./helpers.js";
@@ -354,6 +354,47 @@ describe("admin webhook endpoints", () => {
     expect(deleted.status).toBe(204);
     const after = await request(gateway.app).get("/api/admin/webhook-endpoints").set(admin);
     expect(after.body.endpoints).toEqual([]);
+  });
+  it("maps a missing monitored site foreign key to a 400 error", async () => {
+    const { gateway, tenant } = await setup();
+    const admin = bearer(tenant.admin.token);
+    const fkError = Object.assign(new Error("insert or update violates foreign key constraint"), {
+      code: "23503",
+    });
+    const createSpy = vi.spyOn(gateway.db, "run").mockRejectedValueOnce(fkError);
+
+    const rejected = await request(gateway.app)
+      .post("/api/admin/webhook-endpoints")
+      .set(admin)
+      .send({
+        name: "Unknown site",
+        url: "https://erp.example.test/hooks/vayuops",
+        secret: "whsec_super_secret_value",
+        site_id: "00000000-0000-4000-8000-000000000000",
+      });
+    expect(rejected.status).toBe(400);
+    expect(rejected.body.error).toBe("unknown_site");
+    createSpy.mockRestore();
+
+    const created = await request(gateway.app)
+      .post("/api/admin/webhook-endpoints")
+      .set(admin)
+      .send({
+        name: "Known site",
+        url: "https://erp.example.test/hooks/vayuops",
+        secret: "whsec_super_secret_value",
+        site_id: "mundra",
+      });
+    expect(created.status).toBe(201);
+
+    const patchSpy = vi.spyOn(gateway.db, "run").mockRejectedValueOnce(fkError);
+    const badPatch = await request(gateway.app)
+      .patch(`/api/admin/webhook-endpoints/${created.body.endpoint.id}`)
+      .set(admin)
+      .send({ site_id: "00000000-0000-4000-8000-000000000000" });
+    expect(badPatch.status).toBe(400);
+    expect(badPatch.body.error).toBe("unknown_site");
+    patchSpy.mockRestore();
   });
 });
 

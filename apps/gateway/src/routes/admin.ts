@@ -5,7 +5,7 @@ import { hashPassword } from "../auth/passwords.js";
 import { USER_ROLES, type UserRole } from "../auth/roles.js";
 import type { GatewayConfig } from "../config.js";
 import { toNumber, type Db } from "../db.js";
-import { HttpError, isUniqueViolation } from "../errors.js";
+import { HttpError, isForeignKeyViolation, isUniqueViolation } from "../errors.js";
 import {
   createUser,
   findUserByEmail,
@@ -249,12 +249,20 @@ export function createAdminRouter(deps: {
     async (req, res) => {
       const auth = authContext(req);
       const body = validated<CreateEndpointBody>(req).body;
-      const endpoint = await webhooks.createEndpoint(auth.workspaceId, {
-        name: body.name,
-        url: body.url,
-        secret: body.secret,
-        site_id: body.site_id ?? null,
-      });
+      let endpoint;
+      try {
+        endpoint = await webhooks.createEndpoint(auth.workspaceId, {
+          name: body.name,
+          url: body.url,
+          secret: body.secret,
+          site_id: body.site_id ?? null,
+        });
+      } catch (error) {
+        if (isForeignKeyViolation(error)) {
+          throw new HttpError(400, "unknown_site", "site_id does not match a monitored site");
+        }
+        throw error;
+      }
       res.status(201).json({ endpoint });
     },
   );
@@ -267,7 +275,15 @@ export function createAdminRouter(deps: {
       const auth = authContext(req);
       const { id } = validated<undefined, undefined, { id: string }>(req).params;
       const body = validated<PatchEndpointBody>(req).body;
-      const endpoint = await webhooks.updateEndpoint(auth.workspaceId, id, body);
+      let endpoint;
+      try {
+        endpoint = await webhooks.updateEndpoint(auth.workspaceId, id, body);
+      } catch (error) {
+        if (isForeignKeyViolation(error)) {
+          throw new HttpError(400, "unknown_site", "site_id does not match a monitored site");
+        }
+        throw error;
+      }
       if (!endpoint) throw new HttpError(404, "endpoint_not_found", "webhook endpoint not found");
       res.json({ endpoint });
     },
