@@ -6,6 +6,7 @@ import { openDatabase, type Db } from "./db.js";
 import { errorHandler, notFoundHandler } from "./errors.js";
 import { createAdminRouter } from "./routes/admin.js";
 import { createAuthRouter } from "./routes/auth.js";
+import { createMockEventsRouter, createMockReceiverHandler } from "./routes/mock.js";
 import { createProxyRouter } from "./routes/proxy.js";
 import { createRunsRouter } from "./routes/runs.js";
 import { AiServiceClient } from "./services/ai-client.js";
@@ -67,6 +68,14 @@ export async function createGateway(
     });
   });
 
+  // Webhook receiver: raw body must reach the handler untouched so the HMAC
+  // signature can be checked. It is unauthenticated and sits before JSON parsing.
+  app.post(
+    "/api/mock-erp-webhook",
+    express.raw({ type: () => true, limit: "1mb" }),
+    createMockReceiverHandler({ webhooks }),
+  );
+
   app.use(express.json({ limit: "1mb" }));
   app.use("/api/auth", createAuthRouter({ config, db }));
 
@@ -82,6 +91,7 @@ export async function createGateway(
   app.use("/api", createProxyRouter({ ai, config }));
   app.use("/api", createRunsRouter({ config, db, ai, runs, webhooks }));
   app.use("/api", createAdminRouter({ config, db, webhooks }));
+  app.use("/api", createMockEventsRouter({ webhooks }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
