@@ -52,6 +52,24 @@ class Settings(BaseSettings):
     rag_reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     rag_reranker_batch_size: int = 16
 
+    # LangGraph agent and hosted LLM settings. No local LLM runs on this laptop;
+    # model ids come from env so provider retirements do not need a code change.
+    llm_primary_model: str = "gemini-3.8-flash"
+    llm_fallback_model: str = "gpt-5.4-mini"
+    gemini_api_key: str | None = None
+    openai_api_key: str | None = None
+    llm_timeout_seconds: float = 30.0
+    llm_max_output_tokens: int = 1500
+    llm_temperature: float = 0.1
+    agent_rag_limit: int = 5
+    # Minimum dense cosine similarity of the best retrieved chunk. Below this
+    # the agent marks insufficient_sop_evidence and does not draft policy.
+    agent_abstention_min_dense_score: float = 0.30
+    # Strict LangGraph msgpack serialization; keep enabled outside debugging.
+    langgraph_strict_msgpack: bool = True
+    # Optional override for the local SQLite checkpointer file.
+    checkpoint_db_path: Path | None = None
+
     auto_seed_sites: bool = True
     log_level: str = "INFO"
 
@@ -62,11 +80,27 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("gemini_api_key", "openai_api_key", mode="before")
+    @classmethod
+    def _blank_api_key_is_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("llm_primary_model", "llm_fallback_model")
+    @classmethod
+    def _model_name_not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("model name cannot be blank")
+        return cleaned
+
     @field_validator(
         "local_db_path",
         "seed_sites_path",
         "model_dir",
         "rag_embedding_cache_dir",
+        "checkpoint_db_path",
         mode="before",
     )
     @classmethod
@@ -90,6 +124,11 @@ class Settings(BaseSettings):
 
     def resolved_embedding_cache_dir(self) -> Path:
         return self.rag_embedding_cache_dir or SERVICE_ROOT / "data" / "huggingface"
+
+    def resolved_checkpoint_db_path(self) -> Path:
+        return self.checkpoint_db_path or self.resolved_local_db_path().with_suffix(
+            ".checkpoints.sqlite"
+        )
 
 
 @lru_cache(maxsize=1)
