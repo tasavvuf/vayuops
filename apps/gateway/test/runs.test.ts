@@ -141,6 +141,7 @@ interface SimOptions {
   sites?: unknown[];
   startMode?: "interrupt" | "truncated" | "upstream-409" | "auto-complete";
   resumeMode?: "normal" | "upstream-409";
+  resumeDelayMs?: number;
 }
 
 interface SimRun {
@@ -152,7 +153,7 @@ interface SimRun {
 }
 
 interface Simulator {
-  handler: (req: ReceivedRequest, res: http.ServerResponse) => void;
+  handler: (req: ReceivedRequest, res: http.ServerResponse) => void | Promise<void>;
   runs: Map<string, SimRun>;
   resumeBodies: Array<Record<string, any>>;
   snapshotRequests: string[];
@@ -163,7 +164,7 @@ function createSimulator(options: SimOptions = {}): Simulator {
   const resumeBodies: Array<Record<string, any>> = [];
   const snapshotRequests: string[] = [];
 
-  const handler = (req: ReceivedRequest, res: http.ServerResponse): void => {
+  const handler = async (req: ReceivedRequest, res: http.ServerResponse): Promise<void> => {
     const url = new URL(req.url, "http://stub");
     if (req.method === "GET" && url.pathname === "/sites") {
       res.writeHead(200, { "content-type": "application/json" });
@@ -304,6 +305,9 @@ function createSimulator(options: SimOptions = {}): Simulator {
       }
       const body = JSON.parse(req.body) as Record<string, any>;
       resumeBodies.push(body);
+      if (options.resumeDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, options.resumeDelayMs));
+      }
       const decision = String(body.decision);
       const disposition =
         decision === "approve" ? "approved" : decision === "edit" ? "edited" : "rejected";
@@ -1060,6 +1064,48 @@ describe("upstream failures", () => {
     const rows = await gateway.db.all("SELECT status, error FROM agent_runs");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status: "failed", error: "thread already exists: thread-dup" });
+  });
+
+  it("rejects a second decision while the first is still streaming", async () => {
+    const { gateway, tenant, simulator } = await setup({ resumeDelayMs: 200 });
+    const { runId } = await startRun(gateway, tenant.operator.token);
+    const decisionPath = `/api/runs/${runId}/decision`;
+
+    const firstPromise = new Promise<request.Response>((resolve, reject) => {
+      request(gateway.app)
+        .post(decisionPath)
+        .set(bearer(tenant.operator.token))
+        .send({ decision: "approve", reason_tag: "good" })
+        .end((error, response) => {
+          if (error) reject(error);
+          else resolve(response);
+        });
+    });
+    const deadline = Date.now() + 1000;
+    while (simulator.resumeBodies.length === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(simulator.resumeBodies).toHaveLength(1);
+
+    const second = await request(gateway.app)
+      .post(decisionPath)
+      .set(bearer(tenant.operator.token))
+      .send({ decision: "reject", reason_tag: "wrong_severity" });
+    expect(second.status).toBe(409);
+    expect(second.body).toEqual({
+      error: "decision_in_progress",
+      detail: "another decision is already being processed for this run",
+    });
+
+    const first = await firstPromise;
+    expect(first.status).toBe(200);
+    const done = parseSse(first.text ?? "").find((frame) => frame.event === "done");
+    expect(done?.data.status).toBe("approved");
+    expect(simulator.resumeBodies).toHaveLength(1);
+    const row = await gateway.db.get("SELECT status FROM agent_runs WHERE id = ?", [runId]);
+    expect(row?.status).toBe("approved");
+    const feedback = await gateway.db.all("SELECT decision FROM operator_feedback");
+    expect(feedback).toEqual([{ decision: "approve" }]);
   });
 
   it("returns 409 JSON when the AI service refuses to resume", async () => {

@@ -493,22 +493,33 @@ export function createRunsRouter(deps: {
           `run is ${run.status}, not awaiting_approval`,
         );
       }
-      const notes = body.notes?.trim() || null;
-      const editedPayload = body.decision === "edit" ? (body.edited_payload ?? null) : null;
-      const resume: ResumeContext = {
-        reviewerId: auth.userId,
-        decision: body.decision,
-        reasonTag: body.reason_tag,
-        notes,
-        editedPayload,
-      };
-      const payload = resumeRequestPayload(body);
-      await executeStream(req, res, {
-        run,
-        workspaceSlug: auth.workspaceSlug,
-        resume,
-        openUpstream: (signal) => ai.resumeAgentRun(run.thread_id, payload, signal),
-      });
+      if (!runs.tryClaimDecision(run.id)) {
+        throw new HttpError(
+          409,
+          "decision_in_progress",
+          "another decision is already being processed for this run",
+        );
+      }
+      try {
+        const notes = body.notes?.trim() || null;
+        const editedPayload = body.decision === "edit" ? (body.edited_payload ?? null) : null;
+        const resume: ResumeContext = {
+          reviewerId: auth.userId,
+          decision: body.decision,
+          reasonTag: body.reason_tag,
+          notes,
+          editedPayload,
+        };
+        const payload = resumeRequestPayload(body);
+        await executeStream(req, res, {
+          run,
+          workspaceSlug: auth.workspaceSlug,
+          resume,
+          openUpstream: (signal) => ai.resumeAgentRun(run.thread_id, payload, signal),
+        });
+      } finally {
+        runs.releaseDecision(run.id);
+      }
     },
   );
 

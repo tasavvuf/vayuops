@@ -297,6 +297,8 @@ export function applyDoneFrame(state: RunStreamState, done: Record<string, unkno
 }
 
 export class RunService {
+  private readonly activeDecisions = new Set<string>();
+
   constructor(
     private readonly deps: {
       config: GatewayConfig;
@@ -305,6 +307,22 @@ export class RunService {
       now?: () => Date;
     },
   ) {}
+
+  /**
+   * Claim an awaiting run for one decision stream. The check stops two
+   * operators in the same gateway process from resuming the same checkpoint at
+   * once; rows settled before the claim still fail the status check in the
+   * route. Multiple gateway replicas need a shared lock.
+   */
+  tryClaimDecision(runId: string): boolean {
+    if (this.activeDecisions.has(runId)) return false;
+    this.activeDecisions.add(runId);
+    return true;
+  }
+
+  releaseDecision(runId: string): void {
+    this.activeDecisions.delete(runId);
+  }
 
   private get db(): Db {
     return this.deps.db;
