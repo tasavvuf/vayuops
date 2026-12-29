@@ -1,8 +1,10 @@
 name: vayuops
 
-# Default `docker compose up` starts Postgres + ai-service (the working ingestion + RAG slice).
-# `docker compose --profile full up` adds gateway and web once the console is built.
-# Local dev without Docker: leave DATABASE_URL empty and run the ai-service with uv.
+# Default `docker compose up` starts Postgres + ai-service (ingestion, risk scoring, RAG, agent).
+# `docker compose --profile full up --build` adds the gateway and the Phase 4 web placeholder.
+# The gateway image runs with NODE_ENV=production, so it needs real JWT_SECRET and
+# WEBHOOK_SIGNING_MASTER_KEY values (see .env.example; the placeholder defaults are rejected).
+# Local dev without Docker can leave DATABASE_URL empty and run services with uv / pnpm.
 
 services:
   postgres:
@@ -16,6 +18,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/sql/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+      - ./infra/sql/003_gateway_phase3.sql:/docker-entrypoint-initdb.d/003_gateway_phase3.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vayuops} -d ${POSTGRES_DB:-vayuops}"]
       interval: 5s
@@ -34,6 +37,11 @@ services:
       AUTO_SEED_SITES: "true"
       # Keep the MiniLM download across container recreates.
       RAG_EMBEDDING_CACHE_DIR: /app/data/huggingface
+      # LLM keys are optional at boot; triage calls need at least one of them.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      LLM_PRIMARY_MODEL: ${LLM_PRIMARY_MODEL:-gemini-3.8-flash}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-gpt-5.4-mini}
     volumes:
       - hf-cache:/app/data/huggingface
     ports:
@@ -53,10 +61,32 @@ services:
       PORT: 8080
       AI_SERVICE_URL: http://ai-service:8000
       WEB_ORIGIN: http://localhost:3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-vayuops}:${POSTGRES_PASSWORD:-vayuops}@postgres:5432/${POSTGRES_DB:-vayuops}
+      # Placeholders are rejected by the gateway config in production; set real
+      # values in .env (openssl rand -hex 32 / openssl rand -base64 32).
+      JWT_SECRET: ${JWT_SECRET:-replace-with-32-byte-random-hex}
+      WEBHOOK_SIGNING_MASTER_KEY: ${WEBHOOK_SIGNING_MASTER_KEY:-replace-with-random-master-key}
+      SSE_HEARTBEAT_MS: ${SSE_HEARTBEAT_MS:-15000}
+      BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-10}
+      DEV_SEED_PASSWORD: ${DEV_SEED_PASSWORD:-}
     ports:
       - "8080:8080"
     depends_on:
-      - ai-service
+      postgres:
+        condition: service_healthy
+      ai-service:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     mem_limit: 256m
 
   web:
@@ -69,7 +99,8 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - gateway
+      gateway:
+        condition: service_started
     mem_limit: 512m
 
 volumes:
