@@ -1,5 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
 
 /* VayuOps matte charcoal weather and maritime dispatch instrument.
    Tokens follow DESIGN.md. Do not add raw palette values in components. */
@@ -40,6 +43,19 @@
   --input: var(--hairline-strong);
   --ring: var(--focus);
   --radius: 2px;
+  --chart-1: var(--warning);
+  --chart-2: var(--nominal);
+  --chart-3: var(--critical);
+  --chart-4: var(--ink-muted);
+  --chart-5: var(--ink-faint);
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--warning);
+  --sidebar-primary-foreground: #151515;
+  --sidebar-accent: var(--surface-raised);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--hairline);
+  --sidebar-ring: var(--focus);
 }
 
 @theme inline {
@@ -77,8 +93,22 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
 
   --font-sans: var(--font-geist-sans), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-geist-sans), "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
   --radius-sm: 2px;
@@ -91,12 +121,14 @@
 @layer base {
   * {
     border-color: var(--hairline);
+    outline-color: color-mix(in srgb, var(--focus) 50%, transparent);
   }
 
   html {
     background: var(--canvas);
     color-scheme: dark;
     -webkit-text-size-adjust: 100%;
+    font-family: var(--font-geist-sans), "Inter", ui-sans-serif, system-ui, sans-serif;
   }
 
   body {
