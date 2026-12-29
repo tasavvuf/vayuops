@@ -7,6 +7,7 @@ import { errorHandler, notFoundHandler } from "./errors.js";
 import { createAdminRouter } from "./routes/admin.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createMockEventsRouter, createMockReceiverHandler } from "./routes/mock.js";
+import { createObservabilityRouter } from "./routes/observability.js";
 import { createProxyRouter } from "./routes/proxy.js";
 import { createRunsRouter } from "./routes/runs.js";
 import { AiServiceClient } from "./services/ai-client.js";
@@ -64,7 +65,27 @@ export async function createGateway(
     res.json({
       service: "vayuops-gateway",
       version: "0.4.0",
-      endpoints: ["/health", "/api/auth/login", "/api/auth/me"],
+      endpoints: [
+        "/health",
+        "/api/auth/login",
+        "/api/auth/me",
+        "/api/sites",
+        "/api/hazards",
+        "/api/weather",
+        "/api/predictions",
+        "/api/risk/predict",
+        "/api/sops",
+        "/api/runs",
+        "/api/runs/:id/decision",
+        "/api/runs/:id/deliveries",
+        "/api/admin/workspace",
+        "/api/admin/users",
+        "/api/admin/webhook-endpoints",
+        "/api/admin/feedback/export",
+        "/api/mock-erp-webhook",
+        "/api/mock-erp-webhook/events",
+        "/api/observability/summary",
+      ],
     });
   });
 
@@ -92,6 +113,7 @@ export async function createGateway(
   app.use("/api", createRunsRouter({ config, db, ai, runs, webhooks }));
   app.use("/api", createAdminRouter({ config, db, webhooks }));
   app.use("/api", createMockEventsRouter({ webhooks }));
+  app.use("/api", createObservabilityRouter({ db, now: overrides.now }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
