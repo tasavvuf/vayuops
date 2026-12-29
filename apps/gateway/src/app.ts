@@ -4,6 +4,7 @@ import { authenticate } from "./auth/middleware.js";
 import { loadConfig, type GatewayConfig } from "./config.js";
 import { openDatabase, type Db } from "./db.js";
 import { errorHandler, notFoundHandler } from "./errors.js";
+import { createAdminRouter } from "./routes/admin.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createProxyRouter } from "./routes/proxy.js";
 import { createRunsRouter } from "./routes/runs.js";
@@ -80,6 +81,7 @@ export async function createGateway(
 
   app.use("/api", createProxyRouter({ ai, config }));
   app.use("/api", createRunsRouter({ config, db, ai, runs, webhooks }));
+  app.use("/api", createAdminRouter({ config, db, webhooks }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

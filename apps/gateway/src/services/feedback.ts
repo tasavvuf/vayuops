@@ -230,11 +230,16 @@ export async function insertFeedback(db: Db, input: InsertFeedbackInput): Promis
 }
 
 export interface ExportFeedbackRow extends FeedbackRow {
+  workspace_id: string;
   thread_id: string;
   site_id: string | null;
   severity: string | null;
   summary: string | null;
   query: string | null;
+  model_used: string | null;
+  run_status: string;
+  pending_interrupt: Record<string, unknown> | null;
+  final_payload: Record<string, unknown> | null;
 }
 
 /** Unexported feedback rows for a workspace, joined with the run they review. */
@@ -244,7 +249,8 @@ export async function listFeedbackForExport(
   limit = 500,
 ): Promise<ExportFeedbackRow[]> {
   const rows = await db.all(
-    `SELECT f.*, r.thread_id, r.site_id, r.severity, r.summary, r.query
+    `SELECT f.*, r.workspace_id, r.thread_id, r.site_id, r.severity, r.summary, r.query,
+            r.model_used, r.status AS run_status, r.pending_interrupt, r.final_payload
      FROM operator_feedback f
      JOIN agent_runs r ON r.id = f.agent_run_id
      WHERE r.workspace_id = ? AND f.exported_to_eval = ?
@@ -254,11 +260,17 @@ export async function listFeedbackForExport(
   );
   return rows.map((row) => ({
     ...mapFeedback(row),
+    workspace_id: String(row.workspace_id),
     thread_id: String(row.thread_id),
     site_id: row.site_id === null || row.site_id === undefined ? null : String(row.site_id),
     severity: row.severity === null || row.severity === undefined ? null : String(row.severity),
     summary: row.summary === null || row.summary === undefined ? null : String(row.summary),
     query: row.query === null || row.query === undefined ? null : String(row.query),
+    model_used:
+      row.model_used === null || row.model_used === undefined ? null : String(row.model_used),
+    run_status: String(row.run_status),
+    pending_interrupt: parseJson<Record<string, unknown> | null>(row.pending_interrupt, null),
+    final_payload: parseJson<Record<string, unknown> | null>(row.final_payload, null),
   }));
 }
 
