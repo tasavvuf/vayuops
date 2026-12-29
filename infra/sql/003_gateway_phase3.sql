@@ -1,5 +1,6 @@
 -- VayuOps Phase 3 gateway additions
--- Target: PostgreSQL 16+ after 001_init.sql and 002_rag_workspace_dedupe.sql
+-- Target: PostgreSQL 16+ after 001_init.sql (002 is only for older databases)
+-- Fresh Docker volumes apply 001 and 003 in order on first boot.
 -- Apply with: psql "$DATABASE_URL" -f infra/sql/003_gateway_phase3.sql
 
 BEGIN;
