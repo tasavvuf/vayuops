@@ -24,7 +24,7 @@ def test_health(tmp_path: Path) -> None:
     assert body == {
         "status": "ok",
         "service": "vayuops-ai-service",
-        "version": "0.3.0",
+        "version": "0.4.0",
         "store": "sqlite",
         "model_loaded": False,
     }
