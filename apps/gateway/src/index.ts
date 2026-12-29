@@ -1,5 +1,7 @@
 import { createGateway } from "./app.js";
+import { loadRootEnvFile } from "./env.js";
 
+loadRootEnvFile();
 const gateway = await createGateway();
 const server = gateway.app.listen(gateway.config.port, () => {
   console.log(

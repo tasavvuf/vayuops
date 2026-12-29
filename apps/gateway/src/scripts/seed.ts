@@ -1,5 +1,6 @@
 import { loadConfig } from "../config.js";
 import { openDatabase } from "../db.js";
+import { loadRootEnvFile } from "../env.js";
 import { seedDatabase } from "../services/seed.js";
 import { WebhookService } from "../services/webhooks.js";
 
@@ -9,6 +10,7 @@ function envValue(name: string): string | undefined {
 }
 
 async function main(): Promise<void> {
+  loadRootEnvFile();
   const config = loadConfig(process.env);
   const db = await openDatabase(config);
   try {
