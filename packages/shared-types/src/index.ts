@@ -269,3 +269,407 @@ export interface RagSearchResponse {
   embedding_model?: string | null;
   reranker_model?: string | null;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 3 gateway contracts: auth, runs, approvals, webhooks, observability
+// ---------------------------------------------------------------------------
+
+export type Severity = "low" | "moderate" | "high" | "critical";
+
+export type ActionType =
+  | "flag_route_delay"
+  | "create_incident_ticket"
+  | "dispatch_webhook_alert"
+  | "recheck_forecast"
+  | "request_weather_refresh";
+
+export type ActionSideEffect = "read" | "mutating";
+
+export type RunStreamKind = "interrupted" | "completed" | "failed";
+
+export type RunDisposition = "auto_completed" | "approved" | "edited" | "rejected";
+
+export interface ApiErrorBody {
+  error: string;
+  detail?: string;
+  /** Validation issues (array) or budget details (object). */
+  issues?: unknown;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string | null;
+  role: UserRole;
+  workspace_id: string;
+  workspace_slug: string;
+  workspace_name: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface LoginResponse {
+  token: string;
+  token_type: "Bearer";
+  expires_in: number;
+  user: AuthUser;
+}
+
+export interface MeResponse {
+  user: AuthUser;
+}
+
+export interface WorkspaceSettings {
+  id: string;
+  name: string;
+  slug: string;
+  monthly_token_budget: number;
+  daily_token_budget: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkspaceUser {
+  id: string;
+  workspace_id: string;
+  email: string;
+  name: string | null;
+  role: UserRole;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProposedAction {
+  action_index: number;
+  action_type: ActionType;
+  side_effect: ActionSideEffect;
+  reason: string;
+  parameters: Record<string, string>;
+}
+
+export interface AgentCitation {
+  chunk_id: string;
+  document_id: string;
+  document_title: string;
+  page_num?: number | null;
+  heading_path?: string | null;
+  excerpt: string;
+  source_verified?: boolean;
+  injection_flags?: string[];
+}
+
+export interface RiskComparison {
+  model_version?: string;
+  pytorch_score?: number;
+  rule_baseline_score?: number;
+  risk_class?: RiskClass;
+  confidence?: number | null;
+  top_contributing_features?: TopContributingFeature[];
+  [key: string]: unknown;
+}
+
+export interface OperatorDecisionSummary {
+  decision: FeedbackDecision;
+  reason_tag: FeedbackReasonTag | null;
+  notes: string | null;
+}
+
+/** Payload of the LangGraph human approval interrupt. */
+export interface AgentInterruptPayload {
+  run_id: string;
+  thread_id: string;
+  workspace: string;
+  site_id: string;
+  site_name: string | null;
+  severity: Severity;
+  summary: string;
+  confidence: number;
+  proposed_actions: ProposedAction[];
+  citations: AgentCitation[];
+  uncertainty_notes: string[];
+  risk_comparison: RiskComparison;
+  insufficient_sop_evidence: boolean;
+}
+
+/** Payload attached to the final trace frame once the graph finishes. */
+export interface AgentFinalPayload {
+  run_id: string;
+  thread_id: string;
+  workspace: string;
+  site_id: string;
+  site_name: string | null;
+  disposition: RunDisposition;
+  severity: Severity;
+  summary: string;
+  confidence: number;
+  approved_actions: ProposedAction[];
+  proposed_actions: ProposedAction[];
+  citations: AgentCitation[];
+  uncertainty_notes: string[];
+  risk_comparison: RiskComparison;
+  sop_evidence: {
+    insufficient_sop_evidence: boolean;
+    best_dense_score?: number | null;
+    abstention_threshold?: number | null;
+  };
+  operator_decision: OperatorDecisionSummary | null;
+  withheld_mutating_actions: Array<Record<string, unknown>>;
+  dropped_citation_ids: string[];
+  model_used: string | null;
+  prompt_tokens: number;
+  completion_tokens: number;
+  estimated_cost_usd: number;
+  ttft_ms: number | null;
+  total_latency_ms: number | null;
+  llm_retry_count?: number;
+  llm_fallback_used?: boolean;
+}
+
+export interface AgentTraceEvent {
+  seq: number;
+  type: string;
+  run_id: string;
+  thread_id: string;
+  timestamp?: string;
+  node?: string;
+  /** Present on `interrupt` trace events. */
+  payload?: AgentInterruptPayload;
+  /** Present on `final` trace events. */
+  final_payload?: AgentFinalPayload;
+  [key: string]: unknown;
+}
+
+export interface EditedAction {
+  action_type: ActionType;
+  reason: string;
+  parameters?: Record<string, string>;
+  side_effect?: ActionSideEffect;
+}
+
+export interface EditedPlanPayload {
+  summary?: string;
+  severity?: Severity;
+  recommended_actions?: EditedAction[];
+  citations?: string[];
+  uncertainty_notes?: string[];
+  confidence?: number;
+}
+
+export interface ApprovalDecisionRequest {
+  decision: FeedbackDecision;
+  reason_tag: FeedbackReasonTag;
+  /** Required when decision is `edit`; rejected for approve/reject. */
+  edited_payload?: EditedPlanPayload;
+  notes?: string | null;
+}
+
+export interface WebhookDeliveryResult {
+  id: string;
+  idempotency_key: string;
+  action_index: number;
+  action_type: string;
+  endpoint_url: string;
+  status: WebhookDeliveryStatus;
+  attempts: number;
+  response_code: number | null;
+  last_latency_ms: number | null;
+  last_error: string | null;
+  delivered_at: string | null;
+  skipped: boolean;
+}
+
+export type WebhookDeliveryStatus = "pending" | "delivered" | "failed" | "retrying";
+
+export interface WebhookEndpoint {
+  id: string;
+  workspace_id: string;
+  site_id: string | null;
+  name: string;
+  url: string;
+  has_secret: true;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  idempotency_key: string;
+  agent_run_id: string | null;
+  endpoint_id: string | null;
+  endpoint_url: string;
+  payload: Record<string, unknown>;
+  hmac_signature: string | null;
+  status: WebhookDeliveryStatus;
+  attempts: number;
+  last_error: string | null;
+  last_latency_ms: number | null;
+  response_code: number | null;
+  delivered_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MockReceiverEvent {
+  id: string;
+  workspace_id: string | null;
+  endpoint_id: string | null;
+  idempotency_key: string | null;
+  headers: Record<string, string>;
+  body: unknown;
+  signature_valid: boolean;
+  received_at: string;
+}
+
+export interface CreateRunRequest {
+  site_id: string;
+  trigger_event_id?: string | null;
+  trigger_reason?: string | null;
+  query?: string | null;
+}
+
+export interface AgentRun {
+  id: string;
+  workspace_id: string | null;
+  thread_id: string;
+  site_id: string | null;
+  trigger_event_id: string | null;
+  status: AgentRunStatus;
+  trigger_reason: string | null;
+  query: string | null;
+  summary: string | null;
+  severity: string | null;
+  model_used: string | null;
+  prompt_tokens: number;
+  completion_tokens: number;
+  estimated_cost_usd: number;
+  ttft_ms: number | null;
+  total_latency_ms: number | null;
+  proposed_actions: ProposedAction[];
+  citations: AgentCitation[];
+  trace_events: AgentTraceEvent[];
+  pending_interrupt: AgentInterruptPayload | null;
+  final_payload: AgentFinalPayload | null;
+  error: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export type AgentRunListItem = Omit<AgentRun, "trace_events" | "final_payload">;
+
+export interface AgentRunListResponse {
+  runs: AgentRunListItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+/** Gateway `done` SSE frame; mirrors the AI service frame plus delivery results. */
+export interface AgentDoneFrame {
+  run_id: string;
+  thread_id: string;
+  status: AgentRunStatus;
+  kind: RunStreamKind;
+  interrupt: AgentInterruptPayload | null;
+  final_payload: AgentFinalPayload | null;
+  error: string | null;
+  deliveries: WebhookDeliveryResult[];
+}
+
+export interface AgentStreamHandlers {
+  onTrace?: (event: AgentTraceEvent) => void;
+  onDone?: (done: AgentDoneFrame) => void;
+}
+
+export interface PlanDiff {
+  added: string[];
+  removed: string[];
+  changed: Record<string, { from: unknown; to: unknown }>;
+}
+
+/** Stored in `operator_feedback.edited_payload` for edit decisions. */
+export interface EditedPayloadRecord {
+  edited: EditedPlanPayload;
+  diff: PlanDiff;
+}
+
+/** One JSONL line from `GET /api/admin/feedback/export`. */
+export interface FeedbackExportRecord {
+  feedback_id: string;
+  run_id: string;
+  thread_id: string;
+  workspace_id: string;
+  site_id: string | null;
+  query: string | null;
+  model_used: string | null;
+  run_status: AgentRunStatus;
+  severity: string | null;
+  summary: string | null;
+  decision: FeedbackDecision;
+  reason_tag: FeedbackReasonTag;
+  notes: string | null;
+  edited_payload: EditedPayloadRecord | null;
+  draft: AgentInterruptPayload | null;
+  final: AgentFinalPayload | null;
+  created_at: string;
+}
+
+export interface BudgetStatus {
+  workspace_id: string;
+  day_start: string;
+  month_start: string;
+  daily_token_budget: number;
+  monthly_token_budget: number;
+  daily_tokens_used: number;
+  monthly_tokens_used: number;
+  daily_cost_usd: number;
+  monthly_cost_usd: number;
+  daily_runs: number;
+  monthly_runs: number;
+  daily_remaining_tokens: number;
+  monthly_remaining_tokens: number;
+}
+
+export interface LatencyStats {
+  count: number;
+  p50_ms: number | null;
+  p95_ms: number | null;
+  avg_ms: number | null;
+}
+
+export interface ObservabilitySummary {
+  workspace_id: string;
+  generated_at: string;
+  budget: BudgetStatus;
+  runs: {
+    total: number;
+    by_status: Record<AgentRunStatus, number>;
+  };
+  tokens: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+    estimated_cost_usd: number;
+  };
+  latency: {
+    ttft_ms: LatencyStats;
+    total_ms: LatencyStats;
+  };
+  feedback: {
+    total: number;
+    exported_to_eval: number;
+    pending_export: number;
+    by_decision: Record<FeedbackDecision, number>;
+    by_reason_tag: Record<FeedbackReasonTag, number>;
+  };
+  deliveries: {
+    total: number;
+    by_status: Record<WebhookDeliveryStatus, number>;
+  };
+  mock_events: number;
+}
