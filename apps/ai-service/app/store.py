@@ -197,6 +197,23 @@ def _hazard_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _site_hazard_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(row["id"]),
+        "source": row["source"],
+        "external_id": row["external_id"],
+        "category": row["category"],
+        "title": row.get("title"),
+        "severity": row.get("severity"),
+        "geometry": _loads(row.get("geometry"), {}),
+        "occurred_at": _parse_ts(row["occurred_at"]),
+        "closed_at": _parse_ts(row.get("closed_at")),
+        "source_url": row.get("source_url"),
+        "ingested_at": _parse_ts(row.get("ingested_at")),
+        "distance_km": float(row["distance_km"]),
+    }
+
+
 def _prediction_from_row(row: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "id": str(row["id"]),
@@ -348,6 +365,15 @@ class Store(Protocol):
         *,
         limit: int = 50,
         max_distance_km: float | None = None,
+    ) -> list[dict[str, Any]]: ...
+
+    def list_site_hazards(
+        self,
+        site_id: str,
+        *,
+        max_distance_km: float = 500.0,
+        include_closed: bool = False,
+        limit: int = 20,
     ) -> list[dict[str, Any]]: ...
 
     def insert_risk_prediction(self, prediction: Mapping[str, Any]) -> str: ...
@@ -782,6 +808,33 @@ class SQLiteStore:
                 and hazard["nearest_site"]["distance_km"] <= max_distance_km
             ]
         return hazards
+
+    def list_site_hazards(
+        self,
+        site_id: str,
+        *,
+        max_distance_km: float = 500.0,
+        include_closed: bool = False,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        clamped = max(1, min(int(limit), 200))
+        active_clause = "" if include_closed else "AND h.closed_at IS NULL"
+        with self._lock:
+            rows = self._conn.execute(
+                f"""
+                SELECT
+                    h.id, h.source, h.external_id, h.category, h.title, h.severity,
+                    h.geometry, h.occurred_at, h.closed_at, h.source_url, h.ingested_at,
+                    i.distance_km
+                FROM hazard_site_impacts i
+                JOIN hazard_events h ON h.id = i.hazard_event_id
+                WHERE i.site_id = ? AND i.distance_km <= ? {active_clause}
+                ORDER BY h.occurred_at DESC, i.distance_km ASC, h.external_id ASC
+                LIMIT ?
+                """,
+                (str(site_id), float(max_distance_km), clamped),
+            ).fetchall()
+        return [_site_hazard_from_row(dict(row)) for row in rows]
 
     def insert_risk_prediction(self, prediction: Mapping[str, Any]) -> str:
         prediction_id = str(uuid.uuid4())
@@ -1345,6 +1398,36 @@ class PostgresStore:
                 and hazard["nearest_site"]["distance_km"] <= max_distance_km
             ]
         return hazards
+
+    def list_site_hazards(
+        self,
+        site_id: str,
+        *,
+        max_distance_km: float = 500.0,
+        include_closed: bool = False,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        clamped = max(1, min(int(limit), 200))
+        active_clause = "" if include_closed else "AND h.closed_at IS NULL"
+        self._ensure_open()
+        with self._pool.connection() as conn:
+            rows = conn.execute(
+                _pg(
+                    f"""
+                    SELECT
+                        h.id, h.source, h.external_id, h.category, h.title, h.severity,
+                        h.geometry, h.occurred_at, h.closed_at, h.source_url, h.ingested_at,
+                        i.distance_km
+                    FROM hazard_site_impacts i
+                    JOIN hazard_events h ON h.id = i.hazard_event_id
+                    WHERE i.site_id = %s AND i.distance_km <= %s {active_clause}
+                    ORDER BY h.occurred_at DESC, i.distance_km ASC, h.external_id ASC
+                    LIMIT %s
+                    """
+                ),
+                (str(site_id), float(max_distance_km), clamped),
+            ).fetchall()
+        return [_site_hazard_from_row(dict(row)) for row in rows]
 
     def insert_risk_prediction(self, prediction: Mapping[str, Any]) -> str:
         prediction_id = str(uuid.uuid4())
