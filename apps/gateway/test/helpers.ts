@@ -1,8 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Gateway } from "../src/app.js";
+import { hashPassword } from "../src/auth/passwords.js";
+import type { UserRole } from "../src/auth/roles.js";
+import { signAccessToken } from "../src/auth/tokens.js";
 import { loadConfig, type GatewayConfig } from "../src/config.js";
 import { openDatabase, type Db } from "../src/db.js";
+import {
+  createUser,
+  ensureWorkspace,
+  type PublicUser,
+  type Workspace,
+} from "../src/services/accounts.js";
 
 export function testEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
@@ -123,4 +133,63 @@ export async function insertAgentRunRow(
     workspace_id: input.workspaceId,
     site_id: input.siteId ?? null,
   };
+}
+
+export const TEST_PASSWORD = "correct-horse-battery-staple";
+
+export interface TestActor {
+  user: PublicUser;
+  token: string;
+}
+
+export interface TestTenant {
+  workspace: Workspace;
+  password: string;
+  admin: TestActor;
+  operator: TestActor;
+  viewer: TestActor;
+}
+
+export async function seedTenant(
+  gateway: Gateway,
+  options: { slug?: string; name?: string } = {},
+): Promise<TestTenant> {
+  const slug = options.slug ?? "default";
+  const workspace = await ensureWorkspace(gateway.db, {
+    slug,
+    name: options.name ?? "VayuOps Demo",
+  });
+  const passwordHash = await hashPassword(TEST_PASSWORD, gateway.config.bcryptRounds);
+  async function actor(role: UserRole, email: string, name: string | null): Promise<TestActor> {
+    const user = await createUser(gateway.db, {
+      workspaceId: workspace.id,
+      email,
+      name,
+      passwordHash,
+      role,
+    });
+    const token = signAccessToken(
+      {
+        sub: user.id,
+        email: user.email,
+        role: user.role,
+        workspace_id: user.workspace_id,
+        workspace_slug: workspace.slug,
+      },
+      gateway.config.jwtSecret,
+      gateway.config.jwtExpiresInSeconds,
+    );
+    return { user, token };
+  }
+  return {
+    workspace,
+    password: TEST_PASSWORD,
+    admin: await actor("admin", `admin@${slug}.test`, "Ops Admin"),
+    operator: await actor("operator", `operator@${slug}.test`, "Ops Operator"),
+    viewer: await actor("viewer", `viewer@${slug}.test`, null),
+  };
+}
+
+export function bearer(token: string): { authorization: string } {
+  return { authorization: `Bearer ${token}` };
 }

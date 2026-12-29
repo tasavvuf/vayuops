@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import { AiServiceError, AiServiceUnavailableError } from "./services/ai-client.js";
 
 export class HttpError extends Error {
   constructor(
@@ -29,6 +30,29 @@ export function isForeignKeyViolation(error: unknown): boolean {
   return code === "23503" || code === "SQLITE_CONSTRAINT_FOREIGNKEY";
 }
 
+function codeForUpstreamStatus(status: number): string {
+  switch (status) {
+    case 400:
+      return "bad_request";
+    case 404:
+      return "not_found";
+    case 409:
+      return "conflict";
+    case 413:
+      return "payload_too_large";
+    case 415:
+      return "unsupported_media_type";
+    case 422:
+      return "validation_error";
+    case 502:
+      return "upstream_error";
+    case 503:
+      return "upstream_unavailable";
+    default:
+      return "ai_service_error";
+  }
+}
+
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (res.headersSent) {
     if (!res.writableEnded) res.end();
@@ -39,6 +63,21 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
       error: err.code,
       ...(err.message && err.message !== err.code ? { detail: err.message } : {}),
       ...(err.details !== undefined ? { issues: err.details } : {}),
+    });
+    return;
+  }
+  if (err instanceof AiServiceUnavailableError) {
+    res.status(503).json({ error: "ai_service_unavailable", detail: err.message });
+    return;
+  }
+  if (err instanceof AiServiceError) {
+    const upstream = err.status >= 400 && err.status <= 599 ? err.status : 502;
+    res.status(upstream).json({
+      error: codeForUpstreamStatus(upstream),
+      detail: err.message,
+      ...(upstream === 422 && err.body && typeof err.body === "object" && "detail" in err.body
+        ? { issues: (err.body as { detail: unknown }).detail }
+        : {}),
     });
     return;
   }

@@ -5,6 +5,7 @@ import { loadConfig, type GatewayConfig } from "./config.js";
 import { openDatabase, type Db } from "./db.js";
 import { errorHandler, notFoundHandler } from "./errors.js";
 import { createAuthRouter } from "./routes/auth.js";
+import { createProxyRouter } from "./routes/proxy.js";
 import { AiServiceClient } from "./services/ai-client.js";
 import { RunService } from "./services/runs.js";
 import { WebhookService } from "./services/webhooks.js";
@@ -75,6 +76,8 @@ export async function createGateway(
     }
     authenticate(config, db)(req, res, next);
   });
+
+  app.use("/api", createProxyRouter({ ai, config }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

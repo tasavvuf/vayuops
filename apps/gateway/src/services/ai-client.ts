@@ -61,6 +61,14 @@ function errorMessageFromBody(body: unknown, fallback: string): string {
   return fallback;
 }
 
+export function aiServiceError(status: number, body: unknown): AiServiceError {
+  return new AiServiceError(
+    status,
+    errorMessageFromBody(body, `ai-service returned HTTP ${status}`),
+    body,
+  );
+}
+
 async function parseBody(response: Response): Promise<unknown> {
   const text = await response.text().catch(() => "");
   if (!text) return undefined;
@@ -113,11 +121,7 @@ export class AiServiceClient {
     }
     const body = await parseBody(response);
     if (!response.ok) {
-      throw new AiServiceError(
-        response.status,
-        errorMessageFromBody(body, `ai-service returned HTTP ${response.status}`),
-        body,
-      );
+      throw aiServiceError(response.status, body);
     }
     return body as T;
   }
@@ -129,6 +133,10 @@ export class AiServiceClient {
   async findSite(siteId: string, signal?: AbortSignal): Promise<AiSite | null> {
     const sites = await this.listSites(signal);
     return sites.find((site) => site.id === siteId) ?? null;
+  }
+
+  seedSites(signal?: AbortSignal): Promise<unknown> {
+    return this.requestJson("POST", "/sites/seed", { signal });
   }
 
   listHazards(
