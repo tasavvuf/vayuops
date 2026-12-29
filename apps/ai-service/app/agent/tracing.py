@@ -25,9 +25,15 @@ class TraceEmitter:
     run_id: str
     thread_id: str
     on_event: EventHook | None = None
+    # Set on resume streams: the interrupt was already emitted by the first pass.
+    interrupt_already_sent: bool = False
     events: list[dict[str, Any]] = field(default_factory=list)
     seq: int = 0
     _interrupt_sent: bool = False
+
+    def __post_init__(self) -> None:
+        if self.interrupt_already_sent:
+            self._interrupt_sent = True
 
     def emit(self, event_type: str, **payload: Any) -> dict[str, Any] | None:
         if event_type == "interrupt":

@@ -239,6 +239,13 @@ def test_trace_emitter_sequences_events_and_dedupes_interrupt() -> None:
     assert datetime.fromisoformat(received[0]["timestamp"]).tzinfo == UTC
 
 
+def test_trace_emitter_can_mark_interrupt_as_already_sent_for_resume() -> None:
+    emitter = TraceEmitter("run-1", "thread-1", interrupt_already_sent=True)
+    assert emitter.emit("interrupt", payload={"run_id": "run-1"}) is None
+    approval = emitter.emit("approval", decision="approve")
+    assert approval is not None and approval["seq"] == 1
+
+
 def test_trace_emitter_swallows_hook_errors() -> None:
     def broken(_event: dict[str, Any]) -> None:
         raise RuntimeError("sink down")
