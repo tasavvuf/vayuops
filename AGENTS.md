@@ -48,11 +48,19 @@ uv run uvicorn app.main:app --reload --port 8000
 pnpm install
 pnpm -r lint
 pnpm -r test
+pnpm -r build
+
+# Gateway: demo workspace and users, then the API server
+pnpm --filter @vayuops/gateway seed
+pnpm --filter @vayuops/gateway dev
 ```
+
+Both services read the repo-root `.env`; shell environment variables take precedence. The gateway seed script prints a generated password once when `DEV_SEED_PASSWORD` is unset and stores only the hash.
 
 ## Working agreements
 
 - The rule baseline is a real benchmark, not a strawman. If the PyTorch model only ties it, say so in `experiments/risk_model_report.md`.
 - Labels come from threshold rules applied to historical forecast archives, not from private incident logs. Do not describe them as real incident outcomes.
 - Keep the model checkpoint small enough to commit (the tabular MLP is well under 1 MB). Large checkpoints and raw training dumps stay out of git.
+- The agent graph in `apps/ai-service` never performs external writes. Approved mutating actions become webhooks only in the gateway, after signature, budget, and idempotency checks.
 - For git commits, stage specific paths, inspect `git diff --cached --stat`, then commit and push.
