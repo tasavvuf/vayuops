@@ -38,15 +38,7 @@ export class SseSession {
     private readonly res: ExpressResponse,
     heartbeatMs: number,
   ) {
-    res.status(200);
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders();
-    req.socket.setNoDelay(true);
-
-    res.on("close", () => {
+    const markClosed = (): void => {
       if (this.finished) return;
       this.clientClosed = true;
       this.stopTimer();
@@ -59,8 +51,24 @@ export class SseSession {
         }
       }
       this.listeners.length = 0;
-    });
+    };
 
+    // Only the response tells us whether the client can still receive data;
+    // req.destroyed can already be true after the JSON body has been read.
+    if (res.destroyed || res.writableEnded) {
+      markClosed();
+      return;
+    }
+
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders();
+    req.socket.setNoDelay(true);
+
+    res.on("close", markClosed);
     this.pingTimer = setInterval(() => this.comment("ping"), heartbeatMs);
     this.pingTimer.unref?.();
   }
@@ -119,10 +127,15 @@ export interface PumpResult {
  * forwarded immediately and handed to `onEvent`; the terminal `done` frame is
  * captured and returned so the caller can enrich it before sending.
  */
+export type SseEventHandler = (
+  eventName: string,
+  payload: Record<string, unknown>,
+) => void | Promise<void>;
+
 export async function pumpSse(
   upstream: Response,
   session: SseSession,
-  onEvent: (eventName: string, payload: Record<string, unknown>) => void,
+  onEvent: SseEventHandler,
 ): Promise<PumpResult> {
   if (!upstream.body) throw new Error("ai-service returned no stream body");
   const reader = upstream.body.getReader();
@@ -133,7 +146,7 @@ export async function pumpSse(
   let buffer = "";
   const result: PumpResult = { done: null, sawDone: false, traceCount: 0 };
 
-  const handleBlock = (block: string): void => {
+  const handleBlock = async (block: string): Promise<void> => {
     const frame = parseSseFrame(block);
     if (!frame) return;
     let payload: unknown;
@@ -151,7 +164,7 @@ export async function pumpSse(
     }
     if (frame.event === "trace") result.traceCount += 1;
     session.send(frame.event, record);
-    onEvent(frame.event, record);
+    await onEvent(frame.event, record);
   };
 
   while (true) {
@@ -162,11 +175,11 @@ export async function pumpSse(
     while (match) {
       const block = buffer.slice(0, match.index);
       buffer = buffer.slice(match.index + match[0].length);
-      handleBlock(block);
+      await handleBlock(block);
       match = /\r?\n\r?\n/.exec(buffer);
     }
   }
   buffer += decoder.decode();
-  if (buffer.trim()) handleBlock(buffer);
+  if (buffer.trim()) await handleBlock(buffer);
   return result;
 }

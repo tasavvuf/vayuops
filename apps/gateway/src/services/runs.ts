@@ -4,7 +4,7 @@ import { parseJson, toIso, toNumber, type Db } from "../db.js";
 import { HttpError, isForeignKeyViolation } from "../errors.js";
 import { assertWithinBudget } from "./budget.js";
 import type { AiServiceClient, AiSite } from "./ai-client.js";
-import type { Workspace } from "./accounts.js";
+import { getWorkspaceById } from "./accounts.js";
 
 export const RUN_STATUSES = [
   "running",
@@ -107,9 +107,15 @@ function mapRun(row: Record<string, unknown>): AgentRun {
   };
 }
 
-export function publicRun(run: AgentRun, options: { includeTrace?: boolean } = {}): Record<string, unknown> {
-  const { trace_events, ...rest } = run;
-  return options.includeTrace === false ? { ...rest } : { ...rest, trace_events };
+export function publicRun(
+  run: AgentRun,
+  options: { includeTrace?: boolean; includeFinalPayload?: boolean } = {},
+): Record<string, unknown> {
+  const { trace_events, final_payload, ...rest } = run;
+  const payload: Record<string, unknown> = { ...rest };
+  if (options.includeTrace !== false) payload.trace_events = trace_events;
+  if (options.includeFinalPayload !== false) payload.final_payload = final_payload;
+  return payload;
 }
 
 /**
@@ -174,7 +180,7 @@ function applyPlanFields(state: RunStreamState, payload: Record<string, unknown>
   if (typeof payload.severity === "string") state.severity = payload.severity;
 }
 
-function applyFinalMeta(state: RunStreamState, finalPayload: Record<string, unknown>): void {
+export function applyFinalMeta(state: RunStreamState, finalPayload: Record<string, unknown>): void {
   if (typeof finalPayload.model_used === "string") state.model_used = finalPayload.model_used;
   const promptTokens = numberOrNull(finalPayload.prompt_tokens);
   if (promptTokens !== null) state.prompt_tokens = promptTokens;
@@ -188,7 +194,43 @@ function applyFinalMeta(state: RunStreamState, finalPayload: Record<string, unkn
   if (latency !== null) state.total_latency_ms = latency;
 }
 
-/** Apply one relayed trace event. Returns true when it is worth persisting immediately. */
+/**
+ * Fold a snapshot from the AI service (`GET /agent/runs/{thread_id}`) into the
+ * stream state. Used when a client disconnects before the done frame arrives.
+ */
+export function applyAgentSnapshot(state: RunStreamState, snapshot: Record<string, unknown>): void {
+  const interrupt = isRecord(snapshot.interrupt) ? snapshot.interrupt : null;
+  const finalPayload = isRecord(snapshot.final_payload) ? snapshot.final_payload : null;
+  if (interrupt) {
+    state.pending_interrupt = interrupt;
+    applyPlanFields(state, interrupt);
+  }
+  if (finalPayload) {
+    state.final_payload = finalPayload;
+    applyPlanFields(state, finalPayload);
+    applyFinalMeta(state, finalPayload);
+  }
+  const snapshotStatus = isRunStatus(snapshot.status) ? snapshot.status : null;
+  if (snapshotStatus === "awaiting_approval" && interrupt) {
+    state.status = "awaiting_approval";
+  } else if (snapshotStatus && TERMINAL_RUN_STATUSES.includes(snapshotStatus)) {
+    state.status = snapshotStatus;
+    state.pending_interrupt = null;
+    if (snapshotStatus === "failed") {
+      state.error =
+        typeof snapshot.error === "string" && snapshot.error
+          ? snapshot.error
+          : (state.error ?? "agent run failed");
+    }
+  }
+}
+
+/**
+ * Apply one relayed trace event. Returns true when the checkpoint is worth
+ * writing to the database right away (interrupt and error); everything else
+ * is persisted when the stream finishes so we do not hammer the database per
+ * trace frame.
+ */
 export function applyTraceEvent(state: RunStreamState, event: Record<string, unknown>): boolean {
   state.traceEvents.push(event);
   switch (event.type) {
@@ -204,7 +246,7 @@ export function applyTraceEvent(state: RunStreamState, event: Record<string, unk
       if (ttft !== null) state.ttft_ms = ttft;
       const latency = numberOrNull(event.total_latency_ms);
       if (latency !== null) state.total_latency_ms = latency;
-      return true;
+      return false;
     }
     case "interrupt": {
       const payload = isRecord(event.payload) ? event.payload : {};
@@ -220,7 +262,7 @@ export function applyTraceEvent(state: RunStreamState, event: Record<string, unk
         applyPlanFields(state, finalPayload);
         applyFinalMeta(state, finalPayload);
       }
-      return true;
+      return false;
     }
     case "error": {
       if (typeof event.message === "string") state.error = event.message;
@@ -273,10 +315,12 @@ export class RunService {
   }
 
   async createRun(
-    workspace: Workspace,
+    workspaceId: string,
     user: { userId: string },
     input: CreateRunInput,
   ): Promise<AgentRun> {
+    const workspace = await getWorkspaceById(this.db, workspaceId);
+    if (!workspace) throw new HttpError(401, "unauthorized", "workspace no longer exists");
     await assertWithinBudget(this.db, workspace, this.now());
     const site: AiSite | null = await this.deps.ai.findSite(input.site_id);
     if (!site) throw new HttpError(404, "unknown_site", `unknown site: ${input.site_id}`);
