@@ -89,6 +89,20 @@ function noteLabels(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string" && item.length > 0);
 }
 
+/**
+ * Terminal runs clear `pending_interrupt`, so exports fall back to the last
+ * interrupt trace event to recover the draft the operator actually reviewed.
+ */
+export function draftFromTraceEvents(events: unknown[]): Record<string, unknown> | null {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index];
+    if (isRecord(event) && event.type === "interrupt" && isRecord(event.payload)) {
+      return event.payload;
+    }
+  }
+  return null;
+}
+
 /** The proposed plan as seen by the operator in the approval interrupt. */
 export function planFromInterrupt(interrupt: Record<string, unknown> | null): PlanView {
   const source = interrupt ?? {};
@@ -250,7 +264,8 @@ export async function listFeedbackForExport(
 ): Promise<ExportFeedbackRow[]> {
   const rows = await db.all(
     `SELECT f.*, r.workspace_id, r.thread_id, r.site_id, r.severity, r.summary, r.query,
-            r.model_used, r.status AS run_status, r.pending_interrupt, r.final_payload
+            r.model_used, r.status AS run_status, r.pending_interrupt, r.final_payload,
+            r.trace_events
      FROM operator_feedback f
      JOIN agent_runs r ON r.id = f.agent_run_id
      WHERE r.workspace_id = ? AND f.exported_to_eval = ?
@@ -258,20 +273,24 @@ export async function listFeedbackForExport(
      LIMIT ?`,
     [workspaceId, false, limit],
   );
-  return rows.map((row) => ({
-    ...mapFeedback(row),
-    workspace_id: String(row.workspace_id),
-    thread_id: String(row.thread_id),
-    site_id: row.site_id === null || row.site_id === undefined ? null : String(row.site_id),
-    severity: row.severity === null || row.severity === undefined ? null : String(row.severity),
-    summary: row.summary === null || row.summary === undefined ? null : String(row.summary),
-    query: row.query === null || row.query === undefined ? null : String(row.query),
-    model_used:
-      row.model_used === null || row.model_used === undefined ? null : String(row.model_used),
-    run_status: String(row.run_status),
-    pending_interrupt: parseJson<Record<string, unknown> | null>(row.pending_interrupt, null),
-    final_payload: parseJson<Record<string, unknown> | null>(row.final_payload, null),
-  }));
+  return rows.map((row) => {
+    const storedInterrupt = parseJson<Record<string, unknown> | null>(row.pending_interrupt, null);
+    const traceEvents = parseJson<unknown[]>(row.trace_events, []);
+    return {
+      ...mapFeedback(row),
+      workspace_id: String(row.workspace_id),
+      thread_id: String(row.thread_id),
+      site_id: row.site_id === null || row.site_id === undefined ? null : String(row.site_id),
+      severity: row.severity === null || row.severity === undefined ? null : String(row.severity),
+      summary: row.summary === null || row.summary === undefined ? null : String(row.summary),
+      query: row.query === null || row.query === undefined ? null : String(row.query),
+      model_used:
+        row.model_used === null || row.model_used === undefined ? null : String(row.model_used),
+      run_status: String(row.run_status),
+      pending_interrupt: storedInterrupt ?? draftFromTraceEvents(traceEvents),
+      final_payload: parseJson<Record<string, unknown> | null>(row.final_payload, null),
+    };
+  });
 }
 
 export async function markFeedbackExported(db: Db, ids: string[]): Promise<number> {

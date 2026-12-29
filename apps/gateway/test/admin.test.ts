@@ -463,6 +463,55 @@ describe("admin feedback export", () => {
     expect(second.text).toBe("");
   });
 
+  it("recovers the reviewed draft from trace events when a terminal run cleared pending_interrupt", async () => {
+    const { gateway, tenant } = await setup();
+    const runId = "22222222-2222-4222-8222-222222222222";
+    const now = "2026-12-29T09:30:00.000Z";
+    const draft = { summary: "Original draft", severity: "moderate", proposed_actions: [] };
+    await gateway.db.run(
+      `INSERT INTO agent_runs
+         (id, workspace_id, thread_id, site_id, status, query, severity, summary, model_used,
+          trace_events, pending_interrupt, final_payload, created_at, updated_at, completed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        runId,
+        tenant.workspace.id,
+        "thread-trace-draft",
+        "mundra",
+        "approved",
+        "Trace draft run",
+        "high",
+        "Edited summary",
+        "gemini-2.5-flash",
+        JSON.stringify([
+          { seq: 1, type: "node_start", node: "human_approval_gate" },
+          { seq: 2, type: "interrupt", payload: draft },
+          { seq: 3, type: "final", final_payload: { summary: "Edited summary" } },
+        ]),
+        null,
+        JSON.stringify({ disposition: "edited", summary: "Edited summary" }),
+        now,
+        now,
+        now,
+      ],
+    );
+    await insertFeedback(gateway.db, {
+      runId,
+      reviewerId: tenant.operator.user.id,
+      decision: "edit",
+      reasonTag: "wrong_severity",
+      notes: "Raised severity",
+    });
+
+    const res = await request(gateway.app)
+      .get("/api/admin/feedback/export")
+      .set(bearer(tenant.admin.token));
+    expect(res.status).toBe(200);
+    const line = JSON.parse((res.text ?? "").trim());
+    expect(line.draft).toEqual(draft);
+    expect(line.final).toEqual({ disposition: "edited", summary: "Edited summary" });
+  });
+
   it("scopes exports per workspace and honours the limit", async () => {
     const { gateway, tenant } = await setup();
     const other = await seedTenant(gateway, { slug: "other", name: "Other Ops" });
