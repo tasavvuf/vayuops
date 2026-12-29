@@ -11,9 +11,14 @@ from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFi
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.agent.checkpointer import open_checkpointer
+from app.agent.graph import SopSearchService
+from app.agent.routes import router as agent_router
+from app.agent.service import AgentService
 from app.config import Settings, get_settings
 from app.ingestion.http import UpstreamError
 from app.ingestion.service import ingest_open_hazards, ingest_weather_for_sites
+from app.llm.client import LLMClient, build_llm_client
 from app.ml.predictor import RiskPredictor
 from app.ml.service import load_site_window, persist_prediction
 from app.rag.embeddings import EmbeddingModelError, get_embedder
@@ -64,7 +69,42 @@ def _rag_service(request: Request) -> RagService:
     return RagService(store, current, embedder, reranker=reranker)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+class _LiveRagSearch:
+    """Resolve RagService per call so lazily loaded or test-overridden embedders apply."""
+
+    def __init__(self, app: FastAPI) -> None:
+        self._app = app
+
+    def search(
+        self,
+        *,
+        workspace_slug: str,
+        query: str,
+        mode: str = "hybrid",
+        limit: int = 5,
+        use_reranker: bool = False,
+    ) -> dict[str, object]:
+        store: Store | None = getattr(self._app.state, "store", None)
+        if store is None:
+            raise HTTPException(status_code=503, detail="service is still starting")
+        current: Settings = self._app.state.settings
+        embedder = getattr(self._app.state, "embedder", None) or get_embedder(current)
+        reranker = getattr(self._app.state, "reranker", None)
+        return RagService(store, current, embedder, reranker=reranker).search(
+            workspace_slug=workspace_slug,
+            query=query,
+            mode=mode,  # type: ignore[arg-type]
+            limit=limit,
+            use_reranker=use_reranker,
+        )
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    llm_client: LLMClient | None = None,
+    agent_rag: SopSearchService | None = None,
+) -> FastAPI:
     cfg = settings or get_settings()
 
     @asynccontextmanager
@@ -96,8 +136,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # search, ingest, or explicitly reranked request arrives.
         app.state.embedder = get_embedder(cfg)
         app.state.reranker = get_reranker(cfg)
+        resolved_llm = llm_client or build_llm_client(cfg)
+        app.state.llm_client = resolved_llm
+        app.state.agent_service = None
         try:
-            yield
+            async with open_checkpointer(cfg) as checkpointer:
+                app.state.agent_service = AgentService(
+                    store=store,
+                    settings=cfg,
+                    rag=agent_rag or _LiveRagSearch(app),
+                    llm=resolved_llm,
+                    predictor=predictor,
+                    checkpointer=checkpointer,
+                )
+                try:
+                    yield
+                finally:
+                    app.state.agent_service = None
         finally:
             store.close()
 
@@ -346,6 +401,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return RagSearchResponse.model_validate(result)
 
+    app.include_router(agent_router)
     return app
 
 

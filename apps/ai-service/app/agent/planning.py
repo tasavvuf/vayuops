@@ -174,8 +174,7 @@ def apply_edited_plan(
     )
     if edit.recommended_actions is not None:
         actions = [
-            action.to_plan_action(index)
-            for index, action in enumerate(edit.recommended_actions)
+            action.to_plan_action(index) for index, action in enumerate(edit.recommended_actions)
         ]
     else:
         actions = [dict(action) for action in current.get("proposed_actions") or []]

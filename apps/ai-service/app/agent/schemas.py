@@ -229,9 +229,7 @@ class EditedAction(BaseModel):
     def _side_effect_matches_catalog(self) -> EditedAction:
         expected = ACTION_CATALOG[self.action_type].side_effect
         if self.side_effect is not None and self.side_effect != expected:
-            raise ValueError(
-                f"{self.action_type} is a {expected} action, not {self.side_effect}"
-            )
+            raise ValueError(f"{self.action_type} is a {expected} action, not {self.side_effect}")
         return self
 
     def to_plan_action(self, index: int) -> dict[str, Any]:

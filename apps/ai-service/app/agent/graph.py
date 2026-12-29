@@ -376,9 +376,7 @@ def build_graph(deps: AgentDeps, *, checkpointer: Any = None) -> Any:
 
         citations = [dict(item) for item in result.get("citations") or []]
         dense_scores = [
-            float(item["dense_score"])
-            for item in citations
-            if item.get("dense_score") is not None
+            float(item["dense_score"]) for item in citations if item.get("dense_score") is not None
         ]
         best_dense = max(dense_scores) if dense_scores else None
         if not citations or best_dense is None:
@@ -445,9 +443,7 @@ def build_graph(deps: AgentDeps, *, checkpointer: Any = None) -> Any:
             "trace_events": events,
         }
 
-    async def draft_action_plan(
-        state: AgentGraphState, config: RunnableConfig
-    ) -> dict[str, Any]:
+    async def draft_action_plan(state: AgentGraphState, config: RunnableConfig) -> dict[str, Any]:
         started = time.perf_counter()
         events: list[Event] = []
         _collect(events, _emit(config, "node_start", node="draft_action_plan"))
@@ -552,9 +548,7 @@ def build_graph(deps: AgentDeps, *, checkpointer: Any = None) -> Any:
             "trace_events": events,
         }
 
-    async def human_approval_gate(
-        state: AgentGraphState, config: RunnableConfig
-    ) -> dict[str, Any]:
+    async def human_approval_gate(state: AgentGraphState, config: RunnableConfig) -> dict[str, Any]:
         started = time.perf_counter()
         events: list[Event] = []
         _collect(events, _emit(config, "node_start", node="human_approval_gate"))
@@ -653,9 +647,7 @@ def build_graph(deps: AgentDeps, *, checkpointer: Any = None) -> Any:
         updates["trace_events"] = events
         return updates
 
-    async def finalize_execution(
-        state: AgentGraphState, config: RunnableConfig
-    ) -> dict[str, Any]:
+    async def finalize_execution(state: AgentGraphState, config: RunnableConfig) -> dict[str, Any]:
         started = time.perf_counter()
         events: list[Event] = []
         _collect(events, _emit(config, "node_start", node="finalize_execution"))
