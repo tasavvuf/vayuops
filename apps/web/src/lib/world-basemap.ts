@@ -1,6 +1,4 @@
-import type { FeatureCollection, Geometry } from "geojson";
 import { feature } from "topojson-client";
-import type { GeometryCollection, Topology } from "topojson-specification";
 import countriesTopology from "world-atlas/countries-110m.json";
 
 /**
@@ -9,38 +7,54 @@ import countriesTopology from "world-atlas/countries-110m.json";
  * even when tile servers are blocked or unreachable.
  */
 
-type CountriesTopo = Topology<{
-  countries: GeometryCollection;
-  land: GeometryCollection;
-}>;
+export interface GeoJsonLineString {
+  type: "Feature";
+  properties: Record<string, boolean | number | string>;
+  geometry: {
+    type: "LineString";
+    coordinates: Array<[number, number]>;
+  };
+}
 
-const topology = countriesTopology as unknown as CountriesTopo;
+export interface GeoJsonCollection {
+  type: "FeatureCollection";
+  features: Array<Record<string, unknown>>;
+}
 
-let cachedLand: FeatureCollection<Geometry> | null = null;
-let cachedCountries: FeatureCollection<Geometry> | null = null;
-let cachedGraticule: FeatureCollection<Geometry> | null = null;
+type RawTopology = Parameters<typeof feature>[0] & {
+  objects: {
+    countries: Parameters<typeof feature>[1];
+    land: Parameters<typeof feature>[1];
+  };
+};
 
-export function getWorldLandGeoJson(): FeatureCollection<Geometry> {
+const topology = countriesTopology as unknown as RawTopology;
+
+let cachedLand: GeoJsonCollection | null = null;
+let cachedCountries: GeoJsonCollection | null = null;
+let cachedGraticule: GeoJsonCollection | null = null;
+
+export function getWorldLandGeoJson(): GeoJsonCollection {
   if (!cachedLand) {
-    cachedLand = feature(topology, topology.objects.land) as unknown as FeatureCollection<Geometry>;
+    cachedLand = feature(topology, topology.objects.land) as unknown as GeoJsonCollection;
   }
   return cachedLand;
 }
 
-export function getWorldCountriesGeoJson(): FeatureCollection<Geometry> {
+export function getWorldCountriesGeoJson(): GeoJsonCollection {
   if (!cachedCountries) {
     cachedCountries = feature(
       topology,
       topology.objects.countries,
-    ) as unknown as FeatureCollection<Geometry>;
+    ) as unknown as GeoJsonCollection;
   }
   return cachedCountries;
 }
 
 /** 30° latitude/longitude graticule lines matching the Oceanic Barometer palette. */
-export function getGraticuleGeoJson(): FeatureCollection<Geometry> {
+export function getGraticuleGeoJson(): GeoJsonCollection {
   if (cachedGraticule) return cachedGraticule;
-  const features: FeatureCollection<Geometry>["features"] = [];
+  const features: GeoJsonLineString[] = [];
 
   for (let lon = -180; lon <= 180; lon += 30) {
     features.push({
@@ -71,6 +85,9 @@ export function getGraticuleGeoJson(): FeatureCollection<Geometry> {
     });
   }
 
-  cachedGraticule = { type: "FeatureCollection", features };
+  cachedGraticule = {
+    type: "FeatureCollection",
+    features: features as unknown as Array<Record<string, unknown>>,
+  };
   return cachedGraticule;
 }

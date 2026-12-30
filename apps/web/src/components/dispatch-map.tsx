@@ -468,7 +468,6 @@ function DispatchMapComponent({
     const map = mapRef.current;
     if (!map || !loaded) return;
     if (basemap === "tiles") {
-      setTileNotice(null);
       map.setStyle(OPENFREEMAP_STYLE_URL);
       const timer = window.setTimeout(() => {
         if (!map.isStyleLoaded()) {
@@ -583,7 +582,10 @@ function DispatchMapComponent({
             </button>
             <button
               type="button"
-              onClick={() => setBasemap("tiles")}
+              onClick={() => {
+                setTileNotice(null);
+                setBasemap("tiles");
+              }}
               aria-pressed={basemap === "tiles"}
               className={cn(
                 "rounded-[1px] px-2 py-1 transition-colors duration-120",
