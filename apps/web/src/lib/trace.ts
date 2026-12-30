@@ -384,8 +384,10 @@ export function traceToJson(events: readonly AgentTraceEvent[], maxChars = 24_00
   // Drop the bulky duplicated final payload; the run summary already shows it.
   const trimmed = sorted.map((event) => {
     if (event.type !== "final" || !event.final_payload) return event;
-    const { final_payload: _final, ...rest } = event;
-    return { ...rest, final_payload: "(omitted here; shown in the run summary)" };
+    return {
+      ...event,
+      final_payload: "(omitted here; shown in the run summary)",
+    };
   });
   const full = JSON.stringify(trimmed, null, 2);
   if (full.length <= maxChars) return { text: full, omitted: false };
