@@ -1,12 +1,18 @@
+import { Suspense } from "react";
+import { DispatchView } from "@/components/dispatch-view";
+
 export default function Home() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-canvas">
-      <div className="border border-hairline bg-surface px-6 py-5">
-        <p className="label-caps">VayuOps console</p>
-        <p className="mt-2 text-[13px] text-ink-muted">
-          Shell is in place. Dispatch views are wired next.
-        </p>
-      </div>
-    </main>
+    <Suspense
+      fallback={
+        <div className="hairline-grid flex h-full items-center justify-center">
+          <span className="rounded-[2px] border border-hairline bg-surface px-3 py-1.5 font-mono-data text-[11px] tracking-[0.06em] text-ink-muted uppercase">
+            Loading dispatch…
+          </span>
+        </div>
+      }
+    >
+      <DispatchView />
+    </Suspense>
   );
 }
