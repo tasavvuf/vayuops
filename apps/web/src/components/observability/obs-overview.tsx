@@ -52,7 +52,7 @@ export function ObsKpiStrip({ summary }: { summary: ObservabilitySummary }) {
         <CountUp
           to={runs.total}
           from={0}
-          duration={0.9}
+          duration={0.55}
           separator=","
           trigger="view"
           className="text-[17px] leading-none text-ink"
@@ -65,7 +65,7 @@ export function ObsKpiStrip({ summary }: { summary: ObservabilitySummary }) {
         <CountUp
           to={tokens.total_tokens}
           from={0}
-          duration={0.9}
+          duration={0.55}
           format="compact"
           trigger="view"
           className="text-[17px] leading-none text-ink"
@@ -78,7 +78,7 @@ export function ObsKpiStrip({ summary }: { summary: ObservabilitySummary }) {
         <CountUp
           to={tokens.estimated_cost_usd}
           from={0}
-          duration={0.9}
+          duration={0.55}
           decimals={costDecimals(tokens.estimated_cost_usd)}
           prefix="$"
           trigger="view"
@@ -95,7 +95,7 @@ export function ObsKpiStrip({ summary }: { summary: ObservabilitySummary }) {
           <CountUp
             to={latency.ttft_ms.p50_ms}
             from={0}
-            duration={0.9}
+            duration={0.55}
             decimals={0}
             suffix=" ms"
             trigger="view"
@@ -113,7 +113,7 @@ export function ObsKpiStrip({ summary }: { summary: ObservabilitySummary }) {
           <CountUp
             to={latency.total_ms.p50_ms}
             from={0}
-            duration={0.9}
+            duration={0.55}
             decimals={0}
             suffix=" ms"
             trigger="view"
@@ -128,7 +128,7 @@ export function ObsKpiStrip({ summary }: { summary: ObservabilitySummary }) {
         <CountUp
           to={deliveries.total}
           from={0}
-          duration={0.9}
+          duration={0.55}
           separator=","
           trigger="view"
           className="text-[17px] leading-none text-ink"

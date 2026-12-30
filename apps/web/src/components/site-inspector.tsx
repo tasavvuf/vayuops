@@ -61,7 +61,7 @@ function Metric({
           <CountUp
             to={value}
             from={0}
-            duration={0.9}
+            duration={0.55}
             decimals={decimals}
             trigger="view"
             className="text-[15px] leading-none text-ink tabular-nums"
