@@ -13,9 +13,9 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
   {
-    href: "/",
-    label: "Dispatch",
-    shortLabel: "Map",
+    href: "/console",
+    label: "Dispatch console",
+    shortLabel: "Console",
     description: "Live map, weather, risk scores, and triage runs",
     icon: Map,
     key: "d",
@@ -39,7 +39,7 @@ export const NAV_ITEMS: NavItem[] = [
   {
     href: "/observability",
     label: "Observability",
-    shortLabel: "Observe",
+    shortLabel: "Metrics",
     description: "Latency, spend, feedback, and model comparisons",
     icon: Activity,
     key: "o",
@@ -61,8 +61,9 @@ export function isActiveHref(pathname: string, href: string): boolean {
 
 /** `g` chord targets, including the aliases listed in the shortcuts dialog. */
 export const NAV_CHORDS: Record<string, string> = {
-  d: "/",
   h: "/",
+  d: "/console",
+  c: "/console",
   a: "/queue",
   q: "/queue",
   s: "/sops",

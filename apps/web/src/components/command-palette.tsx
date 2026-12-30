@@ -95,7 +95,7 @@ export function CommandPalette({
                   <Command.Item
                     key={site.id}
                     value={`${site.name} ${site.site_type} ${site.id}`}
-                    onSelect={() => go(`/?site=${encodeURIComponent(site.id)}`)}
+                    onSelect={() => go(`/console?site=${encodeURIComponent(site.id)}`)}
                     className="flex cursor-pointer items-center gap-2.5 rounded-[2px] px-2 py-2 text-[13px] text-ink-muted data-[selected=true]:bg-surface-raised data-[selected=true]:text-ink"
                   >
                     <MapPin className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />

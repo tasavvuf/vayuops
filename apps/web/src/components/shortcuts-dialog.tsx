@@ -8,7 +8,8 @@ const SHORTCUT_GROUPS: Array<{ title: string; rows: Array<{ keys: string[]; labe
     rows: [
       { keys: ["/"], label: "Open command palette" },
       { keys: ["?"], label: "Show this shortcut list" },
-      { keys: ["g", "d"], label: "Go to dispatch map" },
+      { keys: ["g", "h"], label: "Go to showcase overview" },
+      { keys: ["g", "d"], label: "Go to dispatch console" },
       { keys: ["g", "a"], label: "Go to approval queue" },
       { keys: ["g", "s"], label: "Go to SOP library" },
       { keys: ["g", "o"], label: "Go to observability" },

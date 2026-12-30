@@ -112,8 +112,8 @@ export function OnboardingView() {
             </p>
           </div>
           <Button asChild variant="outline" size="sm">
-            <Link href="/">
-              Open dispatch map
+            <Link href="/console">
+              Open dispatch console
               <ArrowRight className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
             </Link>
           </Button>
@@ -267,8 +267,8 @@ export function OnboardingView() {
                   <Link href="/sops">Open SOP library</Link>
                 </Button>
                 <Button asChild size="sm">
-                  <Link href="/">
-                    Open dispatch map
+                  <Link href="/console">
+                    Open dispatch console
                     <ArrowRight className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
                   </Link>
                 </Button>
