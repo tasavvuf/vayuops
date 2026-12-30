@@ -2,6 +2,17 @@ import type { RiskClass, RiskPrediction, RiskThresholds } from "./types";
 
 /** Risk lookups shared by the console, queue, and onboarding screens. */
 
+export const RISK_CLASS_LABELS: Record<RiskClass, string> = {
+  0: "Nominal",
+  1: "Watch",
+  2: "Severe",
+};
+
+export function riskClassLabel(riskClass: RiskClass | null | undefined): string {
+  if (riskClass === null || riskClass === undefined) return "Unscored";
+  return RISK_CLASS_LABELS[riskClass] ?? "Unscored";
+}
+
 function predictionTime(prediction: RiskPrediction): number {
   const value = prediction.created_at ?? prediction.window_end ?? "";
   const parsed = Date.parse(value);

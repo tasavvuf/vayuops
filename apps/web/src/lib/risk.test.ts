@@ -6,6 +6,7 @@ import {
   latestPredictionsBySite,
   predictionsForSite,
   riskClassBySite,
+  riskClassLabel,
 } from "./risk";
 import type { RiskPrediction } from "./types";
 
@@ -63,6 +64,16 @@ describe("latestPredictionsBySite", () => {
     expect(classes.get("site-a")).toBe(2);
     expect(classes.get("site-b")).toBe(1);
     expect(classes.has("site-missing")).toBe(false);
+  });
+});
+
+describe("riskClassLabel", () => {
+  it("names each class and falls back for unscored sites", () => {
+    expect(riskClassLabel(0)).toBe("Nominal");
+    expect(riskClassLabel(1)).toBe("Watch");
+    expect(riskClassLabel(2)).toBe("Severe");
+    expect(riskClassLabel(null)).toBe("Unscored");
+    expect(riskClassLabel(undefined)).toBe("Unscored");
   });
 });
 
