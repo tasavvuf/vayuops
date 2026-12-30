@@ -19,7 +19,7 @@ Hardware note: this is developed on a ThinkPad with about 7.5 GiB RAM and no GPU
 apps/
   ai-service/        FastAPI: ingestion, PyTorch risk model, RAG, agent runtime
   gateway/           Express + TypeScript: auth, approvals, webhook delivery
-  web/               Next.js operator console (placeholder until Phase 4)
+  web/               Next.js operator console (App Router, Tailwind v4, MapLibre)
 packages/
   shared-types/      JSON wire contracts shared by gateway and web
 infra/sql/           Postgres + pgvector schema
@@ -34,7 +34,31 @@ evals/               Regression cases exported from operator feedback
 - [x] Phase 1: Open-Meteo and NASA EONET v3 ingestion, seed sites, rule baseline, CPU PyTorch risk model, FastAPI endpoints
 - [x] Phase 2: synthetic SOP PDFs, heading-aware chunking, MiniLM embeddings, hybrid pgvector + lexical RAG with RRF, opt-in reranker
 - [x] Phase 3: LangGraph agent with human-in-the-loop gate, SSE trace stream, gateway JWT auth and roles, budgets, HMAC webhook delivery with idempotency, mock receiver, feedback export, observability
-- [ ] Phase 4: Next.js dispatch console following `DESIGN.md`
+- [x] Phase 4: Next.js dispatch console following `DESIGN.md`
+
+## Phase 4: operator console
+
+`apps/web` is a Next.js App Router console styled to `DESIGN.md` (matte charcoal `#1c1c1c` canvas, `#232323` surfaces, `#2c2c2c` hairlines, `Geist` + `JetBrains Mono` with `tabular-nums`, amber `#e59a3c` accent, oxidized teal `#4ea8a0` nominal, muted crimson `#d15959` severe).
+
+Routes:
+
+| Route | Purpose |
+| --- | --- |
+| `/` | Live MapLibre GL JS dispatch map (OpenFreeMap dark vector tiles), resizable site inspector, 24h weather strip, PyTorch vs rule baseline bars, and SSE triage trace (`Trace` + `Code Block`) |
+| `/queue` | Keyboard-first approval queue (`J`/`K`, `A`/`E`/`R`), Zod-validated JSON edit panel, SOP citation excerpt drawer, and HMAC webhook delivery receipts |
+| `/sops` | PDF upload dropzone, indexed documents table, and 3-column Dense vs Lexical vs Hybrid (RRF) comparison playground with local `k`/weight preview sliders |
+| `/observability` | Live p50/p95 latency, TTFT, daily/monthly token budget bars, model usage/fallback stats, feedback tag breakdown, risk distribution, and eval report viewer |
+| `/onboarding` | 2-step wizard: equirectangular coordinate pad with scoped `Crosshair` + threshold preset, then SOP upload and webhook registration with mock ERP receiver toggle and signed test ping |
+| `/login` | Split dispatch sign-in screen beside a single `Radar` WebGL canvas, plus role-scope notes for seeded accounts |
+
+Free React Bits components used, prop constraints, and canvas audit notes live in `DESIGN.md`. Run the web verification suite from the repo root:
+
+```bash
+pnpm --filter @vayuops/web typecheck
+pnpm --filter @vayuops/web lint
+pnpm --filter @vayuops/web test
+pnpm --filter @vayuops/web build
+```
 
 ## Phase 1: ingestion and risk scoring
 
@@ -287,7 +311,7 @@ Full stack with Postgres and pgvector in Docker:
 
 ```bash
 docker compose up --build              # postgres + ai-service
-docker compose --profile full up       # adds gateway and the Phase 4 web placeholder
+docker compose --profile full up       # adds gateway and the Next.js console
 ```
 
 Postgres uses `pgvector/pgvector:pg16` and applies `infra/sql/001_init.sql` and `infra/sql/003_gateway_phase3.sql` on first boot. Databases created before workspace-scoped SOP dedupe also need `infra/sql/002_rag_workspace_dedupe.sql` applied once with `psql`; databases created before Phase 3 need `003_gateway_phase3.sql`. The gateway service in compose runs with `NODE_ENV=production`, so set real `JWT_SECRET` and `WEBHOOK_SIGNING_MASTER_KEY` values in the root `.env` before starting the `full` profile; the placeholder values are rejected at boot. Seed the demo users inside the compose network with `docker compose --profile full run --rm gateway node apps/gateway/dist/scripts/seed.js` (set `DEV_SEED_PASSWORD` in `.env` first). To use a hosted Postgres instead (for example Supabase free tier), set `DATABASE_URL` in `.env` and apply the SQL files once. Postgres store and RAG tests are skipped unless `TEST_DATABASE_URL` is set:
