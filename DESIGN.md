@@ -121,26 +121,37 @@ Short, declarative, operational. Say what happened, where, when, and what the op
 
 The `ui-ux-pro-max` design-system query for this product recommended an app-shell pattern (sidebar, filterable table, detail panel), dense dashboard spacing, SVG icons, visible focus, and reduced motion. Those structural recommendations are adopted above. Its default palette (cyan primary, slate surfaces) is rejected because this constitution fixes the matte charcoal, amber, teal, and crimson tokens.
 
-## React Bits inventory (free registry only)
+## Art direction & component ledger (Oceanic Barometer / Storm Atlas)
 
-All components below were installed from `@react-bits/{Name}-TS-TW` (`https://reactbits.dev/r/{name}.json`). None are Pro components. Unused files stay tree-shaken out of client bundles.
+The interface splits into two deliberate acts:
+- **Act I (`/`)**: Full-bleed editorial living showcase built as an oceanic barometer — monumental `Geist` grotesque paired with `Instrument Serif` italic display accents, `IBM Plex Mono` (`tabular-nums`) strictly for numeric instruments, `#121516` → `#1c1c1c` abyssal charcoal canvas, `#222526` matte planes, `rgba(255,255,255,0.08)` single-axis hairlines, `#f2f1ed` bone ink, `#4ea8a0` oxidized ocean teal, `#e59a3c` maritime amber, `#d15959` storm crimson.
+- **Act II (`/console`, `/queue`, `/sops`, `/observability`, `/onboarding`, `/login`)**: Calm, fast operational workspace with a bundled Natural Earth 110m local vector atlas (`world-atlas` + `topojson-client`) as the instant zero-CDN default map, optional OpenFreeMap dark tiles toggle with automatic fallback, compact 56px desktop icon rail with avatar popover, sentence-case labels, and a sticky triage footer.
 
-| Component | Status / Route | Why chosen | Prop & constraint notes |
+### Free React Bits 2.0 component ledger
+
+Every component below came from the free `@react-bits/{Name}-TS-TW` registry (`https://reactbits.dev/r/registry.json`). Zero Pro items are used.
+
+| Component | Route / Role | Why it earned its place | Source & prop tweaks |
 | --- | --- | --- | --- |
-| `Radar` | Active · `/login` | Calm maritime range-ring sweep beside the sign-in panel | WebGL canvas with `dpr={1.5}`, `mouseInteraction={false}`, `grain={0.02}`, `glow={0.35}`, `clutter={0.22}`, color read from `--nominal`. Pauses when off-screen, tab-hidden, or `prefers-reduced-motion`. Never mounted with MapLibre. |
-| `Noise` | Active · App shell | Barely perceptible matte surface texture | `fps={0}`, `opacity={0.022}`, `fixed`, `zIndex={1}`. Static tile only (no rAF loop, zero frame cost). |
-| `Crosshair` | Active · `/onboarding` | Tactile targeting overlay inside the coordinate pad | Scoped strictly via `containerRef` inside an `isolate overflow-hidden` wrapper so `z-[10000]` cannot escape. `showCoordinates={false}` (real lat/lon shown in our tabular mono readout), `targetEffect="lock"`, `targetSelector="[data-crosshair-target]"`, `lineStyle="dashed"`, `opacity={0.55}`, `hideCursor={false}`, color read from `--warning`. |
-| `CountUp` | Active · `/`, `/observability` | Mechanical settle for telemetry numbers and KPIs | `duration={0.55}` (within 0.35s–0.65s target), `tabular-nums`, `trigger="view"`. Snaps immediately under `prefers-reduced-motion`. |
-| `DecryptedText` | Active · `/`, `/queue` | One short decode-in status stamp per focal header | Used only on the inspector risk state word and the approval run status stamp. `loop={false}` / single pass, skipped under `prefers-reduced-motion`. Never used on body prose, SOP excerpts, or buttons. |
-| `AnimatedList` | Active · `/queue` | Keyboard-first triage queue rail | `frame={false}`, arrow-key navigation enabled, matte `#1c1c1c`/`#232323` surface styling via custom item render. |
-| `SpotlightCard` | Active · `/queue`, `/sops` | Subtle brushed-aluminum edge response on active review/lab cards | `intensity={0.06}`, `borderGlow={0.12}`, `flare={false}`, `grain={0}`, CSS variables overridden to `--surface`, `--hairline`, and `none` shadow. Pauses off-screen and snaps under `prefers-reduced-motion`. |
-| `ElasticSlider` | Active · `/sops` | Tactile local preview sliders for RRF `k`, dense weight, and lexical weight | Styled with `--hairline-strong` track and `--warning` active range/thumb. Re-ranks already retrieved candidates in the browser only. |
-| `Topography` | Installed · unused | Backup contour-line option for `/login` if `Radar` is ever swapped | Not imported on any route; tree-shaken out of production bundles. |
-| `Counter` | Installed · unused | Backup rolling-digit alternative to `CountUp` | Not imported on any route; tree-shaken out of production bundles. |
-| `AnimatedContent` | Installed · unused | Available for tight reveal wrappers if needed later | Not imported on any route; tree-shaken out of production bundles. |
+| `GradientWaves` | `/` Hero | Atmospheric ocean-swell shader evoking storm pressure | `horizonColor="#121516"`, `waveColor="#1e4d4a"`, `crestColor="#76c5bc"`, `speed={0.18}`, `tilt={56}`, `fogDepth={22}`, `sheen={0.18}`, `grain={0.015}`, `quality="low"`, `dpr={1}`, `intro={false}`, `mouseInteraction={false}`. Unmounts off-screen via `useInViewMount` so only one WebGL context stays alive. |
+| `BlurText` | `/` Hero `<h1>` | Crisp editorial soft-focus entrance for *"Read the storm."* | `animateBy="words"`, `direction="bottom"`, `delay={70}`, `stepDuration={0.42}`, `trigger="load"`, `blur={6}`, `distance={18}`. |
+| `Magnet` | `/` Hero CTA | Subtle tactile pull toward *"Enter live console"* | `padding={48}`, `magnetStrength={0.28}`, `maxOffset={12}`. |
+| `MagnetLines` | `/` Chapter `01 / Signal` | Interactive wind-vector needle array responding to pointer | `rows={9}`, `columns={15}`, `mode="attract"`, `shape="needle"`, `lineColor="rgba(242,241,237,0.24)"`, `accentColor="#4ea8a0"`, `edgeFade={0.45}`, `maxDevicePixelRatio={1.25}`, `intro={false}`. Mounts only when scrolled past hero (`!heroInView && signalInView`). |
+| `TrueFocus` | `/` Chapter `03 / Evidence` | Highlights exact SOP threshold tokens (`CRANE-L2 · 55km/h · 6h-drop`) | `focusStyle="brackets"`, `borderColor="#e59a3c"`, `glowColor="transparent"`, `borderWidth={1.5}`, `cornerSize={10}`, `blurAmount={0}` under reduced motion. |
+| `FadeContent` | `/` Chapters `01–04` | Quiet scroll-linked section reveals | `effect="fade"`, `duration={0.6}`, `trigger="scroll"`, `once`. |
+| `DecryptedText` | `/`, `/console`, `/queue` | One short decode-in stamp per focal telemetry header | Hero coordinate line, `/console` risk verdict, `/queue` run status stamp. `loop={false}`, skipped under `prefers-reduced-motion`. |
+| `CountUp` | `/`, `/console`, `/observability` | Mechanical settle for numeric telemetry and report metrics | `duration={0.55–0.6}`, `tabular-nums`, `trigger="view"`. Snaps immediately under `prefers-reduced-motion`. |
+| `SpotlightCard` | `/`, `/console`, `/queue`, `/sops` | Barely perceptible brushed-metal edge response on focal cards | `intensity={0.05–0.07}`, `borderGlow={0.12–0.14}`, `flare={false}`, `grain={0}`, matte CSS token overrides (`--surface` / `--hairline`, zero shadow). |
+| `AnimatedList` | `/queue` | Keyboard-first pending approval list | `frame={false}`, arrow-key nav enabled, matte row styling. |
+| `ElasticSlider` | `/sops` | Tactile RRF `k` and dense/lexical weight sliders | Styled with `--hairline-strong` track and `--warning` active range/thumb; client-side preview only. |
+| `Crosshair` | `/onboarding` | Scoped targeting overlay on the equirectangular coordinate pad | `containerRef` inside `isolate overflow-hidden`, `showCoordinates={false}`, `targetEffect="lock"`, `targetSelector="[data-crosshair-target]"`, `color` read from `--warning`. |
+| `Radar` | `/login` | Calm oceanic-teal sweep beside the sign-in panel | `dpr={1.5}`, `mouseInteraction={false}`, `grain={0.015}`, `glow={0.3}`, pauses off-screen / tab-hidden / reduced-motion. Never mounted with MapLibre. |
+| `Noise` | Global app shell | Faint static matte print texture | `fps={0}`, `opacity={0.025}`, `fixed`, `zIndex={1}` — zero rAF loop. |
+| `Topography`, `Counter`, `AnimatedContent` | Installed · unused | Backup free alternatives | Tree-shaken out of production bundles. |
 
-### Canvas and token audit notes
+### Performance & canvas guardrails
 
-- Max 1 animated canvas per route (`/login` runs `Radar`; `/onboarding` runs pointer-driven `Crosshair`; `/` runs MapLibre GL JS vector tiles with zero overlapping animated canvas).
-- `dispatch-map.tsx` keeps hex values inside MapLibre GL style paint expressions because MapLibre expressions cannot resolve CSS `var(--token)` strings; those values match `--surface-sunken`, `--nominal`, `--warning`, `--critical`, and `--ink-muted`.
-- `Providers` wraps the app in `<MotionConfig reducedMotion="user">` so `motion/react` animations respect OS reduced-motion preferences globally.
+- Max 1 heavy WebGL canvas alive at any scroll position or route (`/` swaps between `GradientWaves` in the hero and `MagnetLines` in Chapter 01 via `useInViewMount`; `/login` runs `Radar`; `/console` runs MapLibre GL JS with zero overlapping animated canvas).
+- `Providers` wraps the entire app in `<MotionConfig reducedMotion="user">`.
+- `dispatch-map.tsx` uses hex values inside MapLibre GL style paint specs because MapLibre expressions do not resolve CSS `var(--token)` strings; those colors match the Oceanic Barometer tokens above.
+- `apps/web/src/components/ui/switch.tsx` and all form controls keep explicit labels, `aria-live` status updates, and visible `:focus-visible` amber rings.
