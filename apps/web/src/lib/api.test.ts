@@ -14,11 +14,20 @@ const originalFetch = globalThis.fetch;
 const originalBase = process.env.NEXT_PUBLIC_GATEWAY_URL;
 
 function mockFetch(handler: (url: string, init: RequestInit) => Promise<Response> | Response) {
-  const spy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    return handler(String(input), init ?? {});
+  const spy = vi.fn(async (input: RequestInfo | URL, init: RequestInit) => {
+    return handler(String(input), init);
   });
   globalThis.fetch = spy as unknown as typeof fetch;
   return spy;
+}
+
+async function captureError(promise: Promise<unknown>): Promise<ApiError> {
+  try {
+    await promise;
+  } catch (error) {
+    return error as ApiError;
+  }
+  throw new Error("expected promise to reject");
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -106,7 +115,7 @@ describe("apiFetch", () => {
         400,
       ),
     );
-    const error = await apiFetch("/api/runs", { method: "POST", body: {} }).catch((e) => e);
+    const error = await captureError(apiFetch("/api/runs", { method: "POST", body: {} }));
     expect(error).toBeInstanceOf(ApiError);
     expect(error.status).toBe(400);
     expect(error.code).toBe("validation_error");
@@ -116,13 +125,13 @@ describe("apiFetch", () => {
 
   it("falls back to the error code when detail is missing and keeps plain text bodies", async () => {
     mockFetch(() => jsonResponse({ error: "run_not_found" }, 404));
-    const missing = await apiFetch("/api/runs/nope").catch((e) => e);
+    const missing = await captureError(apiFetch("/api/runs/nope"));
     expect(missing).toBeInstanceOf(ApiError);
     expect(missing.message).toBe("run_not_found");
     expect(errorMessage(missing)).toBe("run_not_found");
 
     mockFetch(() => new Response("upstream exploded", { status: 502 }));
-    const textError = await apiFetch("/api/runs").catch((e) => e);
+    const textError = await captureError(apiFetch("/api/runs"));
     expect(textError.status).toBe(502);
     expect(textError.code).toBe("http_502");
     expect(textError.message).toBe("upstream exploded");
@@ -132,7 +141,7 @@ describe("apiFetch", () => {
     globalThis.fetch = vi.fn(async () => {
       throw new TypeError("fetch failed");
     }) as unknown as typeof fetch;
-    const error = await apiFetch("/api/sites").catch((e) => e);
+    const error = await captureError(apiFetch("/api/sites"));
     expect(error).toBeInstanceOf(ApiError);
     expect(error.status).toBe(0);
     expect(error.isNetworkError).toBe(true);
@@ -161,6 +170,7 @@ describe("apiStream", () => {
     expect(response.status).toBe(200);
     const [url, init] = spy.mock.calls[0];
     expect(url).toBe(`${DEFAULT_GATEWAY_URL}/api/runs/1/decision`);
+    if (!init) throw new Error("expected a fetch init");
     const headers = init.headers as Record<string, string>;
     expect(headers.accept).toBe("text/event-stream");
     expect(headers.authorization).toBe("Bearer tok-stream");
@@ -171,7 +181,7 @@ describe("apiStream", () => {
     mockFetch(() =>
       jsonResponse({ error: "decision_in_progress", detail: "already claimed" }, 409),
     );
-    const error = await apiStream("/api/runs/1/decision", { body: {} }).catch((e) => e);
+    const error = await captureError(apiStream("/api/runs/1/decision", { body: {} }));
     expect(error).toBeInstanceOf(ApiError);
     expect(error.status).toBe(409);
     expect(error.code).toBe("decision_in_progress");
