@@ -507,15 +507,23 @@ function DispatchMapComponent({
     const bounds = sitesBounds(sites);
     if (!bounds) return;
     skipFocusFor.current = latest.current.selectedSiteId;
+    const container = map.getContainer();
     const duration = prefersReducedMotion() ? 0 : 700;
     if (sites.length === 1) {
       map.jumpTo({ center: [sites[0].lon, sites[0].lat], zoom: 4.5 });
+    } else if (container.clientWidth >= 200 && container.clientHeight >= 160) {
+      const pad = Math.min(44, Math.floor(Math.min(container.clientWidth, container.clientHeight) * 0.12));
+      try {
+        map.fitBounds(bounds, {
+          padding: { top: pad, bottom: pad, left: pad, right: pad },
+          maxZoom: 4.6,
+          duration,
+        });
+      } catch {
+        map.jumpTo({ center: [20, 22], zoom: 1.5 });
+      }
     } else {
-      map.fitBounds(bounds, {
-        padding: { top: 56, bottom: 52, left: 52, right: 52 },
-        maxZoom: 4.6,
-        duration,
-      });
+      map.jumpTo({ center: [20, 22], zoom: 1.4 });
     }
   }, [loaded, sites]);
 

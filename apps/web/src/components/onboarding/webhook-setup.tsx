@@ -232,6 +232,7 @@ export function WebhookSetup({
               </Label>
               <Input
                 id={nameId}
+                autoComplete="off"
                 value={effectiveName}
                 onChange={(event) => {
                   setNameTouched(true);
@@ -262,6 +263,7 @@ export function WebhookSetup({
               <Input
                 id={urlId}
                 type="url"
+                autoComplete="off"
                 value={effectiveUrl}
                 readOnly={useMock}
                 onChange={(event) => {
