@@ -5,6 +5,7 @@ import {
   Map as MapLibreMap,
   NavigationControl,
   ScaleControl,
+  setWorkerUrl,
   type GeoJSONSource,
   type StyleSpecification,
 } from "maplibre-gl";
@@ -398,6 +399,7 @@ function DispatchMapComponent({
     let cancelled = false;
     let map: MapLibreMap;
     try {
+      setWorkerUrl("/maplibre-gl-worker.js");
       map = new MapLibreMap({
         container,
         style: buildLocalAtlasStyle(),
