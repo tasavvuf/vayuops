@@ -362,11 +362,15 @@ export interface ProposedAction {
 
 export interface AgentCitation {
   chunk_id: string;
-  document_id: string;
+  document_id?: string;
   document_title: string;
   page_num?: number | null;
   heading_path?: string | null;
   excerpt: string;
+  /** Hybrid retrieval scores when the citation came from the SOP retriever. */
+  dense_score?: number | null;
+  lexical_score?: number | null;
+  rrf_score?: number | null;
   source_verified?: boolean;
   injection_flags?: string[];
 }
