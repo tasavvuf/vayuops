@@ -120,3 +120,27 @@ Short, declarative, operational. Say what happened, where, when, and what the op
 ## Note on UI skills
 
 The `ui-ux-pro-max` design-system query for this product recommended an app-shell pattern (sidebar, filterable table, detail panel), dense dashboard spacing, SVG icons, visible focus, and reduced motion. Those structural recommendations are adopted above. Its default palette (cyan primary, slate surfaces) is rejected because this constitution fixes the matte charcoal, amber, teal, and crimson tokens.
+
+## React Bits inventory (free registry only)
+
+All components below were installed from `@react-bits/{Name}-TS-TW` (`https://reactbits.dev/r/{name}.json`). None are Pro components. Unused files stay tree-shaken out of client bundles.
+
+| Component | Status / Route | Why chosen | Prop & constraint notes |
+| --- | --- | --- | --- |
+| `Radar` | Active · `/login` | Calm maritime range-ring sweep beside the sign-in panel | WebGL canvas with `dpr={1.5}`, `mouseInteraction={false}`, `grain={0.02}`, `glow={0.35}`, `clutter={0.22}`, color read from `--nominal`. Pauses when off-screen, tab-hidden, or `prefers-reduced-motion`. Never mounted with MapLibre. |
+| `Noise` | Active · App shell | Barely perceptible matte surface texture | `fps={0}`, `opacity={0.022}`, `fixed`, `zIndex={1}`. Static tile only (no rAF loop, zero frame cost). |
+| `Crosshair` | Active · `/onboarding` | Tactile targeting overlay inside the coordinate pad | Scoped strictly via `containerRef` inside an `isolate overflow-hidden` wrapper so `z-[10000]` cannot escape. `showCoordinates={false}` (real lat/lon shown in our tabular mono readout), `targetEffect="lock"`, `targetSelector="[data-crosshair-target]"`, `lineStyle="dashed"`, `opacity={0.55}`, `hideCursor={false}`, color read from `--warning`. |
+| `CountUp` | Active · `/`, `/observability` | Mechanical settle for telemetry numbers and KPIs | `duration={0.55}` (within 0.35s–0.65s target), `tabular-nums`, `trigger="view"`. Snaps immediately under `prefers-reduced-motion`. |
+| `DecryptedText` | Active · `/`, `/queue` | One short decode-in status stamp per focal header | Used only on the inspector risk state word and the approval run status stamp. `loop={false}` / single pass, skipped under `prefers-reduced-motion`. Never used on body prose, SOP excerpts, or buttons. |
+| `AnimatedList` | Active · `/queue` | Keyboard-first triage queue rail | `frame={false}`, arrow-key navigation enabled, matte `#1c1c1c`/`#232323` surface styling via custom item render. |
+| `SpotlightCard` | Active · `/queue`, `/sops` | Subtle brushed-aluminum edge response on active review/lab cards | `intensity={0.06}`, `borderGlow={0.12}`, `flare={false}`, `grain={0}`, CSS variables overridden to `--surface`, `--hairline`, and `none` shadow. Pauses off-screen and snaps under `prefers-reduced-motion`. |
+| `ElasticSlider` | Active · `/sops` | Tactile local preview sliders for RRF `k`, dense weight, and lexical weight | Styled with `--hairline-strong` track and `--warning` active range/thumb. Re-ranks already retrieved candidates in the browser only. |
+| `Topography` | Installed · unused | Backup contour-line option for `/login` if `Radar` is ever swapped | Not imported on any route; tree-shaken out of production bundles. |
+| `Counter` | Installed · unused | Backup rolling-digit alternative to `CountUp` | Not imported on any route; tree-shaken out of production bundles. |
+| `AnimatedContent` | Installed · unused | Available for tight reveal wrappers if needed later | Not imported on any route; tree-shaken out of production bundles. |
+
+### Canvas and token audit notes
+
+- Max 1 animated canvas per route (`/login` runs `Radar`; `/onboarding` runs pointer-driven `Crosshair`; `/` runs MapLibre GL JS vector tiles with zero overlapping animated canvas).
+- `dispatch-map.tsx` keeps hex values inside MapLibre GL style paint expressions because MapLibre expressions cannot resolve CSS `var(--token)` strings; those values match `--surface-sunken`, `--nominal`, `--warning`, `--critical`, and `--ink-muted`.
+- `Providers` wraps the app in `<MotionConfig reducedMotion="user">` so `motion/react` animations respect OS reduced-motion preferences globally.
