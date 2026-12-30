@@ -88,9 +88,9 @@ function SiteStrip({
   lastLoadedAt: number | null;
 }) {
   return (
-    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-hairline bg-surface pr-1.5 pl-2">
+    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-hairline bg-surface pr-2 pl-2">
       <div
-        className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1.5"
+        className="scrollbar-thin site-strip-fade flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1.5 pr-6"
         role="group"
         aria-label="Monitored sites"
       >
@@ -125,8 +125,8 @@ function SiteStrip({
         })}
       </div>
       {lastLoadedAt ? (
-        <span className="hidden font-mono-data text-[10px] text-ink-faint xl:inline">
-          {formatUtc(lastLoadedAt, { seconds: true })}
+        <span className="hidden shrink-0 font-mono-data text-[10px] text-ink-faint whitespace-nowrap xl:inline">
+          Synced {formatUtc(lastLoadedAt)}
         </span>
       ) : null}
       <Tooltip>
@@ -181,7 +181,7 @@ export function DispatchView() {
 
   const [scoring, setScoring] = useState(false);
   const [scoreError, setScoreError] = useState<string | null>(null);
-  const [ingesting, setIngesting] = useState<"weather" | "hazards" | null>(null);
+  const [ingesting, setIngesting] = useState<"weather" | "hazards" | "all" | null>(null);
   const [seeding, setSeeding] = useState(false);
 
   const loadCore = useCallback(async (mode: "initial" | "refresh") => {
@@ -385,6 +385,30 @@ export function DispatchView() {
     }
   }, [canOperate, ingesting, refreshHazards]);
 
+  const handleSyncAll = useCallback(async () => {
+    if (ingesting || !canOperate) return;
+    setIngesting("all");
+    const [weatherRes, hazardsRes] = await Promise.allSettled([
+      selectedSiteId
+        ? gateway.ingestWeather({ site_ids: [selectedSiteId] })
+        : gateway.ingestWeather({}),
+      gateway.ingestHazards({ limit: HAZARD_LIMIT }),
+    ]);
+    if (weatherRes.status === "fulfilled") {
+      toast.success(`Synced ${weatherRes.value.snapshots_upserted} weather snapshots`);
+      if (selectedSiteId) await loadWeather(selectedSiteId);
+    } else {
+      toast.error(`Weather sync failed: ${errorMessage(weatherRes.reason)}`);
+    }
+    if (hazardsRes.status === "fulfilled") {
+      toast.success(`Synced ${hazardsRes.value.upserted} EONET hazards`);
+      await refreshHazards();
+    } else {
+      toast.error(`Hazard sync failed: ${errorMessage(hazardsRes.reason)}`);
+    }
+    setIngesting(null);
+  }, [canOperate, ingesting, loadWeather, refreshHazards, selectedSiteId]);
+
   const handleSeedSites = useCallback(async () => {
     if (seeding) return;
     setSeeding(true);
@@ -525,7 +549,7 @@ export function DispatchView() {
         weatherError={weather.siteId === selectedSiteId ? weather.error : null}
         hazards={hazards}
         hazardsError={null}
-        now={now || Date.now()}
+        now={now}
         canOperate={canOperate}
         scoring={scoring}
         scoreError={scoreError}
@@ -535,6 +559,7 @@ export function DispatchView() {
         onIngestWeather={() => void handleIngestWeather()}
         onRefreshHazards={() => void refreshHazards()}
         onIngestHazards={() => void handleIngestHazards()}
+        onSyncAll={() => void handleSyncAll()}
         onRunSettled={handleRunSettled}
       />
     );

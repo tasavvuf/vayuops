@@ -6,6 +6,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { CircleHelp, LogOut, Menu, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
@@ -75,6 +82,7 @@ function NavItems({
       {NAV_ITEMS.map((item) => {
         const active = isActiveHref(pathname, item.href);
         const Icon = item.icon;
+        const showBadge = item.href === "/queue" && awaitingCount && awaitingCount > 0;
         const link = (
           <Link
             href={item.href}
@@ -85,13 +93,19 @@ function NavItems({
               "relative flex h-10 items-center rounded-[2px] text-[13px] transition-colors duration-120",
               compact ? "justify-center" : "gap-2.5 px-3",
               active
-                ? "bg-surface-raised text-ink before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-0.5 before:bg-warning"
+                ? "bg-surface-raised text-ink before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.5 before:bg-warning"
                 : "text-ink-muted hover:bg-surface-raised hover:text-ink",
             )}
           >
             <Icon className="size-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             {compact ? null : <span className="flex-1 truncate">{item.label}</span>}
-            {!compact && item.href === "/queue" && awaitingCount ? (
+            {compact && showBadge ? (
+              <span
+                className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-warning"
+                aria-label={`${awaitingCount} awaiting approval`}
+              />
+            ) : null}
+            {!compact && showBadge ? (
               <span
                 className="rounded-[2px] border border-warning/35 bg-warning/10 px-1.5 py-px font-mono-data text-[11px] text-warning"
                 aria-label={`${awaitingCount} awaiting approval`}
@@ -105,7 +119,10 @@ function NavItems({
         return (
           <Tooltip key={item.href}>
             <TooltipTrigger asChild>{link}</TooltipTrigger>
-            <TooltipContent side="right">{item.label}</TooltipContent>
+            <TooltipContent side="right">
+              {item.label}
+              {showBadge ? ` (${awaitingCount})` : ""}
+            </TooltipContent>
           </Tooltip>
         );
       })}
@@ -113,52 +130,81 @@ function NavItems({
   );
 }
 
-function UserBlock({ compact = false }: { compact?: boolean }) {
+function initialsFor(name: string | null | undefined, email: string): string {
+  const source = (name || email).trim();
+  const parts = source.split(/[\s.@_-]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return source.slice(0, 2).toUpperCase();
+}
+
+function AccountPopoverButton() {
   const { user, logout } = useAuth();
+  const [open, setOpen] = useState(false);
   if (!user) return null;
+
   return (
-    <div className={cn("mt-auto border-t border-hairline", compact ? "p-2" : "p-3")}>
-      {compact ? null : (
-        <div className="mb-2 min-w-0">
-          <div className="truncate text-[13px] text-ink">{user.name ?? user.email}</div>
-          <div className="truncate text-[11px] text-ink-muted">{user.email}</div>
-          <div className="mt-1.5 flex items-center gap-1.5">
-            <Badge
-              variant={user.role === "admin" ? "warning" : user.role === "operator" ? "nominal" : "secondary"}
-            >
-              {ROLE_LABELS[user.role]}
-            </Badge>
-            <span className="font-mono-data text-[11px] text-ink-muted">/{user.workspace_slug}</span>
-          </div>
-        </div>
-      )}
-      {compact ? (
+    <>
+      <div className="mt-auto border-t border-hairline p-2">
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={logout}
-              aria-label="Sign out"
-              className="mx-auto flex text-ink-muted"
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-label="Account and session"
+              className="mx-auto flex size-9 items-center justify-center rounded-[2px] border border-hairline bg-surface-sunken font-mono-data text-[11px] font-medium text-ink transition-colors duration-120 hover:border-hairline-strong hover:bg-surface-raised"
             >
-              <LogOut className="size-4" strokeWidth={1.5} aria-hidden="true" />
-            </Button>
+              {initialsFor(user.name, user.email)}
+            </button>
           </TooltipTrigger>
-          <TooltipContent side="right">Sign out</TooltipContent>
+          <TooltipContent side="right">
+            {user.name ?? user.email} · {ROLE_LABELS[user.role]}
+          </TooltipContent>
         </Tooltip>
-      ) : (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={logout}
-          className="w-full justify-start gap-2 px-2 text-ink-muted"
-        >
-          <LogOut className="size-4" strokeWidth={1.5} aria-hidden="true" />
-          Sign out
-        </Button>
-      )}
-    </div>
+      </div>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-xs">
+          <DialogHeader>
+            <DialogTitle className="text-[15px]">{user.name ?? "Workspace account"}</DialogTitle>
+            <DialogDescription className="text-[12px] text-ink-muted">
+              {user.email}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between border-y border-hairline py-2.5 text-[12px]">
+              <span className="text-ink-muted">Role</span>
+              <Badge
+                variant={
+                  user.role === "admin"
+                    ? "warning"
+                    : user.role === "operator"
+                      ? "nominal"
+                      : "secondary"
+                }
+              >
+                {ROLE_LABELS[user.role]}
+              </Badge>
+            </div>
+            <div className="flex items-center justify-between text-[12px]">
+              <span className="text-ink-muted">Workspace</span>
+              <span className="text-ink">{user.workspace_name}</span>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setOpen(false);
+                logout();
+              }}
+              className="w-full justify-center gap-2"
+            >
+              <LogOut className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
+              Sign out
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -172,7 +218,7 @@ function SessionBoot({ message }: { message: string }) {
       <div className="w-60">
         <div className="mb-4 flex items-baseline gap-2">
           <span className="text-[15px] font-semibold text-ink">VayuOps</span>
-          <span className="label-caps">Console</span>
+          <span className="text-[11px] text-ink-muted">Console</span>
         </div>
         <div className="space-y-2">
           <Skeleton className="h-3 w-full" />
@@ -195,26 +241,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, status } = useAuth();
+
+  // Act I showcase (/) and /login render full-bleed without forcing auth redirect.
+  const isShowcase = pathname === "/";
   const isLogin = pathname === "/login";
+  const isStandalone = isShowcase || isLogin;
   const authenticated = status === "authenticated";
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const now = useNowSeconds();
-  const gatewayHealth = useGatewayHealth(authenticated && !isLogin);
-  const awaitingCount = useAwaitingCount(authenticated && !isLogin);
+  const gatewayHealth = useGatewayHealth(authenticated && !isStandalone);
+  const awaitingCount = useAwaitingCount(authenticated && !isStandalone);
 
   useEffect(() => {
-    if (isLogin) return;
+    if (isStandalone) return;
     if (status === "anonymous") {
-      const next = pathname && pathname !== "/" ? `?next=${encodeURIComponent(pathname)}` : "";
+      const next = pathname && pathname !== "/console" ? `?next=${encodeURIComponent(pathname)}` : "";
       router.replace(`/login${next}`);
     }
-  }, [isLogin, pathname, router, status]);
+  }, [isStandalone, pathname, router, status]);
 
   useEffect(() => {
-    if (!authenticated || isLogin) return;
+    if (!authenticated || isStandalone) return;
     let pendingG = false;
     let gTimer: number | null = null;
     const clearG = () => {
@@ -256,9 +306,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("keydown", onKeyDown);
       clearG();
     };
-  }, [authenticated, isLogin, mobileNavOpen, paletteOpen, router, shortcutsOpen]);
+  }, [authenticated, isStandalone, mobileNavOpen, paletteOpen, router, shortcutsOpen]);
 
-  if (isLogin) return <>{children}</>;
+  if (isStandalone) {
+    return (
+      <>
+        <Noise fps={0} opacity={0.025} fixed zIndex={1} />
+        <div className="relative z-10 min-h-dvh">{children}</div>
+      </>
+    );
+  }
 
   if (!authenticated || !user) {
     const message =
@@ -271,7 +328,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ? "Gateway online"
       : gatewayHealth.status === "offline"
         ? "Gateway offline"
-        : "Gateway checking";
+        : "Checking gateway";
   const gatewayDot =
     gatewayHealth.status === "online"
       ? "bg-nominal"
@@ -281,7 +338,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <Noise fps={0} opacity={0.022} fixed zIndex={1} />
+      <Noise fps={0} opacity={0.025} fixed zIndex={1} />
       <div className="relative z-10 flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
         <a
           href="#console-main"
@@ -289,7 +346,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           Skip to main content
         </a>
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-hairline bg-surface px-2 sm:gap-3 sm:px-3 md:px-4">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-hairline bg-surface px-2 sm:gap-3 sm:px-3">
           <Button
             variant="ghost"
             size="icon"
@@ -300,34 +357,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Menu className="size-4" strokeWidth={1.5} aria-hidden="true" />
           </Button>
 
-          <Link href="/" className="flex shrink-0 items-baseline gap-2">
-            <span className="text-[15px] leading-none font-semibold tracking-[0.01em] text-ink">
+          <Link href="/" className="flex shrink-0 items-baseline gap-2 pl-1">
+            <span className="text-[14px] leading-none font-semibold tracking-[-0.01em] text-ink">
               VayuOps
             </span>
-            <span className="label-caps hidden sm:inline">Dispatch console</span>
           </Link>
 
           <div className="hidden min-w-0 items-center gap-2 border-l border-hairline pl-3 md:flex">
-            <span className="label-caps shrink-0">Workspace</span>
-            <span className="max-w-40 truncate text-[13px] text-ink">{user.workspace_name}</span>
-            <span className="font-mono-data text-[11px] text-ink-muted">/{user.workspace_slug}</span>
+            <span className="max-w-44 truncate text-[12px] text-ink-muted">
+              {user.workspace_name}
+            </span>
           </div>
 
           <div className="ml-auto flex items-center gap-1 sm:gap-2">
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="hidden h-8 items-center gap-2 rounded-[2px] border border-hairline bg-surface-sunken px-2.5 text-[12px] text-ink-muted transition-colors duration-120 hover:border-hairline-strong hover:text-ink lg:flex"
+              className="hidden h-7 items-center gap-2 rounded-[2px] border border-hairline bg-surface-sunken px-2.5 text-[12px] text-ink-muted transition-colors duration-120 hover:border-hairline-strong hover:text-ink lg:flex"
             >
               <Search className="size-3.5" strokeWidth={1.5} aria-hidden="true" />
-              <span>Search sites and pages</span>
-              <kbd className="ml-2 rounded-[2px] border border-hairline-strong px-1 font-mono-data text-[11px] text-ink-muted">
+              <span>Search</span>
+              <kbd className="ml-2 rounded-[2px] border border-hairline-strong px-1 font-mono-data text-[10px] text-ink-faint">
                 /
               </kbd>
             </button>
             <Button
               variant="ghost"
-              size="icon"
+              size="icon-sm"
               className="lg:hidden"
               onClick={() => setPaletteOpen(true)}
               aria-label="Search sites and pages"
@@ -343,12 +399,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   ? `Last checked ${formatUtc(gatewayHealth.checkedAt, { seconds: true })}. Click to re-check.`
                   : "Checking the gateway health endpoint."
               }
-              className="hidden h-8 items-center gap-1.5 rounded-[2px] px-1.5 text-ink-muted transition-colors duration-120 hover:bg-surface-raised sm:flex"
+              className="hidden h-7 items-center gap-1.5 rounded-[2px] px-2 text-[12px] text-ink-muted transition-colors duration-120 hover:bg-surface-raised sm:flex"
             >
               <span className={cn("size-1.5 rounded-full", gatewayDot)} aria-hidden="true" />
-              <span className="font-mono-data text-[11px] tracking-[0.04em] uppercase">
-                {gatewayLabel}
-              </span>
+              <span>{gatewayLabel}</span>
             </button>
 
             <span
@@ -360,7 +414,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <Button
               variant="ghost"
-              size="icon"
+              size="icon-sm"
               onClick={() => setShortcutsOpen(true)}
               aria-label="Keyboard shortcuts"
             >
@@ -371,21 +425,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="flex min-h-0 flex-1">
           <aside
-            className="hidden w-14 shrink-0 flex-col border-r border-hairline bg-surface md:flex lg:w-[220px]"
+            className="hidden w-14 shrink-0 flex-col border-r border-hairline bg-surface md:flex"
             aria-label="Sidebar"
           >
-            <div className="hidden lg:block">
-              <NavItems pathname={pathname} awaitingCount={awaitingCount} />
-            </div>
-            <div className="lg:hidden">
-              <NavItems pathname={pathname} awaitingCount={awaitingCount} compact />
-            </div>
-            <div className="hidden lg:block">
-              <UserBlock />
-            </div>
-            <div className="lg:hidden">
-              <UserBlock compact />
-            </div>
+            <NavItems pathname={pathname} awaitingCount={awaitingCount} compact />
+            <AccountPopoverButton />
           </aside>
 
           <main id="console-main" className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -395,11 +439,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-        <SheetContent side="left" className="w-[280px] gap-0 p-0 sm:max-w-[280px]">
+        <SheetContent side="left" className="w-[260px] gap-0 p-0 sm:max-w-[260px]">
           <SheetHeader className="border-b border-hairline px-4 py-4">
             <SheetTitle className="text-[15px] font-semibold">VayuOps</SheetTitle>
             <SheetDescription className="text-[12px] text-ink-muted">
-              {user.workspace_name} · /{user.workspace_slug}
+              {user.workspace_name}
             </SheetDescription>
           </SheetHeader>
           <NavItems
@@ -407,7 +451,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             awaitingCount={awaitingCount}
             onNavigate={() => setMobileNavOpen(false)}
           />
-          <UserBlock />
+          <AccountPopoverButton />
         </SheetContent>
       </Sheet>
 
