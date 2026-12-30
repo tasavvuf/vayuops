@@ -131,6 +131,16 @@ export interface SiteSeedResponse {
   total_sites: number;
 }
 
+/** Body for `POST /api/sites`. Names are unique case-insensitively. */
+export interface CreateSiteRequest {
+  name: string;
+  site_type: string;
+  lat: number;
+  lon: number;
+  risk_thresholds?: Record<string, number>;
+  webhook_url?: string | null;
+}
+
 export interface IngestHazardsRequest {
   limit?: number;
 }
@@ -493,6 +503,18 @@ export interface WebhookEndpoint {
   active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+/** Result of `POST /api/admin/webhook-endpoints/:id/test`. One signed attempt. */
+export interface WebhookTestPingResult {
+  endpoint_id: string;
+  endpoint_url: string;
+  idempotency_key: string;
+  delivered: boolean;
+  response_code: number | null;
+  latency_ms: number;
+  error: string | null;
+  sent_at: string;
 }
 
 export interface WebhookDelivery {

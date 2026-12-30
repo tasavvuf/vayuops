@@ -44,6 +44,7 @@ from app.schemas import (
     RagSearchRequest,
     RagSearchResponse,
     RiskPredictionOut,
+    SiteCreate,
     SiteOut,
     SiteSeedResponse,
     WeatherSnapshotOut,
@@ -198,6 +199,15 @@ def create_app(
         current: Settings = request.app.state.settings
         upserted = seed_sites(store, current.resolved_seed_sites_path())
         return SiteSeedResponse(upserted=upserted, total_sites=store.count_sites())
+
+    @app.post("/sites", response_model=SiteOut, status_code=201)
+    def create_site(request: Request, payload: SiteCreate) -> SiteOut:
+        store = _store(request)
+        existing = {row["name"].casefold() for row in store.list_sites()}
+        if payload.name.casefold() in existing:
+            raise HTTPException(status_code=409, detail=f"site '{payload.name}' already exists")
+        row = store.upsert_site(payload.model_dump())
+        return SiteOut.model_validate(row)
 
     @app.post("/ingest/weather", response_model=IngestWeatherResponse)
     async def ingest_weather(

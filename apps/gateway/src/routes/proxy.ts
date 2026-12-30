@@ -53,6 +53,31 @@ const observationSchema = z.strictObject({
   weather_code: z.number().int().nullable().optional(),
 });
 
+const createSiteBody = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  site_type: z.string().trim().min(1).max(60),
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+  risk_thresholds: z
+    .record(z.string().trim().min(1).max(64), z.number().min(0).max(1_000_000))
+    .refine((value) => Object.keys(value).length <= 32, "at most 32 thresholds")
+    .optional(),
+  webhook_url: z
+    .string()
+    .trim()
+    .max(2000)
+    .refine((value) => {
+      try {
+        const url = new URL(value);
+        return url.protocol === "http:" || url.protocol === "https:";
+      } catch {
+        return false;
+      }
+    }, "must be an http or https URL")
+    .nullable()
+    .optional(),
+});
+
 const predictBody = z.strictObject({
   site_id: z.string().trim().min(1).max(128).optional(),
   window: z.array(observationSchema).min(1).max(500).optional(),
@@ -239,6 +264,21 @@ export function createProxyRouter(deps: {
   router.post("/sites/seed", requireRole("admin"), async (_req, res) => {
     res.json(await ai.seedSites());
   });
+
+  router.post(
+    "/sites",
+    requireRole("operator"),
+    validate({ body: createSiteBody }),
+    async (req, res) => {
+      const body = validated<z.infer<typeof createSiteBody>>(req).body;
+      res.status(201).json(
+        await ai.createSite({
+          ...body,
+          risk_thresholds: body.risk_thresholds ?? {},
+        }),
+      );
+    },
+  );
 
   router.get("/hazards", validate({ query: hazardsQuery }), async (req, res) => {
     const query = validated<undefined, z.infer<typeof hazardsQuery>>(req).query;

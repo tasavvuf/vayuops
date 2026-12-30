@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -23,6 +25,37 @@ class SiteOut(BaseModel):
 class SiteSeedResponse(BaseModel):
     upserted: int
     total_sites: int
+
+
+class SiteCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=120)
+    site_type: str = Field(min_length=1, max_length=60)
+    lat: float = Field(ge=-90.0, le=90.0, allow_inf_nan=False)
+    lon: float = Field(ge=-180.0, le=180.0, allow_inf_nan=False)
+    risk_thresholds: dict[str, float] = Field(default_factory=dict, max_length=32)
+    webhook_url: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("risk_thresholds")
+    @classmethod
+    def _check_thresholds(cls, value: dict[str, float]) -> dict[str, float]:
+        for key, number in value.items():
+            if not key or len(key) > 64:
+                raise ValueError("threshold keys must be 1 to 64 characters")
+            if not math.isfinite(number) or number < 0:
+                raise ValueError(f"threshold {key!r} must be a finite non-negative number")
+        return value
+
+    @field_validator("webhook_url")
+    @classmethod
+    def _check_webhook_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        parsed = urlparse(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("webhook_url must be an http or https URL")
+        return value
 
 
 class WeatherSnapshotOut(BaseModel):

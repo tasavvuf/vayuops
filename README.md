@@ -46,6 +46,7 @@ The AI service stores data in SQLite by default (or Postgres when `DATABASE_URL`
 | --- | --- | --- |
 | GET | `/health` | Service version, store kind (`sqlite` or `postgres`), and whether model artifacts loaded |
 | GET | `/sites` | List monitored sites |
+| POST | `/sites` | Create a monitored site; duplicate names are rejected case-insensitively |
 | POST | `/sites/seed` | Upsert the six seed sites from `sample_data/seed_sites.json` |
 | POST | `/ingest/weather` | Fetch live Open-Meteo hourly forecasts and upsert snapshots |
 | GET | `/snapshots?site_id=...` | Stored snapshots for one site, oldest to newest |
@@ -152,7 +153,7 @@ Every `/api` route except `POST /api/auth/login` and the mock receiver requires 
 | Role | What it can do |
 | --- | --- |
 | `viewer` | Read sites, hazards, weather, predictions, SOPs, runs, deliveries, mock receiver events, and the observability summary; search SOPs |
-| `operator` | Viewer actions plus trigger triage runs, ingest hazards and weather, score risk, upload SOPs, and approve, edit, or reject runs |
+| `operator` | Viewer actions plus create monitored sites, trigger triage runs, ingest hazards and weather, score risk, upload SOPs, and approve, edit, or reject runs |
 | `admin` | Operator actions plus manage workspace budgets and users, manage webhook endpoints, seed sites, and export feedback |
 
 Routes mounted under `/api`:
@@ -165,6 +166,7 @@ Routes mounted under `/api`:
 | GET | `/sops`, POST `/sops/search` | viewer | List SOPs and run workspace-scoped hybrid search |
 | POST | `/sops` | operator | Stream a multipart PDF upload to the AI service; workspace comes from the token |
 | POST | `/hazards/ingest`, `/weather/ingest`, `/risk/predict` | operator | Trigger ingestion or risk scoring |
+| POST | `/sites` | operator | Create a monitored site through the AI service |
 | POST | `/sites/seed` | admin | Seed the six sample sites in the AI service |
 | POST | `/runs` | operator | Check budget, create a run row, open the agent stream, and relay SSE |
 | GET | `/runs`, `/runs/:id`, `/runs/:id/deliveries` | viewer | List runs, read full run state, list webhook deliveries |
@@ -172,6 +174,7 @@ Routes mounted under `/api`:
 | GET/PATCH | `/admin/workspace` | admin | Read or update name, daily and monthly token budgets |
 | GET/POST/PATCH/DELETE | `/admin/users`, `/admin/users/:id` | admin | Manage users in the workspace |
 | GET/POST/PATCH/DELETE | `/admin/webhook-endpoints`, `/admin/webhook-endpoints/:id` | admin | Manage endpoints and signing secrets |
+| POST | `/admin/webhook-endpoints/:id/test` | admin | Send one signed `webhook.test` delivery to the endpoint and return the result |
 | GET | `/admin/feedback/export` | admin | Download unexported feedback as JSONL and mark it exported |
 | POST | `/mock-erp-webhook` | HMAC | Local webhook receiver, verified against active endpoint secrets |
 | GET | `/mock-erp-webhook/events` | viewer | Verified mock receiver events for the workspace |

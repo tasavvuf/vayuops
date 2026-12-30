@@ -302,6 +302,31 @@ export function createAdminRouter(deps: {
     },
   );
 
+  router.post(
+    "/admin/webhook-endpoints/:id/test",
+    adminOnly,
+    validate({ params: idParams }),
+    async (req, res) => {
+      const auth = authContext(req);
+      const { id } = validated<undefined, undefined, { id: string }>(req).params;
+      let result;
+      try {
+        result = await webhooks.sendTestPing({
+          workspaceId: auth.workspaceId,
+          workspaceSlug: auth.workspaceSlug,
+          endpointId: id,
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("could not be decrypted")) {
+          throw new HttpError(500, "webhook_secret_unavailable", error.message);
+        }
+        throw error;
+      }
+      if (!result) throw new HttpError(404, "endpoint_not_found", "webhook endpoint not found");
+      res.json(result);
+    },
+  );
+
   // -- Feedback export (JSONL for evals/) ------------------------------------
 
   router.get(

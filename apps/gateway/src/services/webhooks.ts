@@ -69,6 +69,17 @@ export interface DispatchResult {
   skipped: boolean;
 }
 
+export interface WebhookTestPingResult {
+  endpoint_id: string;
+  endpoint_url: string;
+  idempotency_key: string;
+  delivered: boolean;
+  response_code: number | null;
+  latency_ms: number;
+  error: string | null;
+  sent_at: string;
+}
+
 export interface MockReceiverEvent {
   id: string;
   workspace_id: string | null;
@@ -591,6 +602,86 @@ export class WebhookService {
         delivery.id,
       ],
     );
+  }
+
+  // -- Signed test ping ------------------------------------------------------
+
+  /**
+   * Deliver one signed `webhook.test` event to a stored endpoint without
+   * recording a webhook_deliveries row. Used by onboarding to verify the URL
+   * and secret before live approvals depend on them.
+   */
+  async sendTestPing(input: {
+    workspaceId: string;
+    workspaceSlug: string;
+    endpointId: string;
+  }): Promise<WebhookTestPingResult | null> {
+    const endpoint = await this.getEndpointRow(input.workspaceId, input.endpointId);
+    if (!endpoint) return null;
+    let secret: string;
+    try {
+      secret = decryptSecret(endpoint.secret_encrypted, this.deps.config.webhookSigningMasterKey);
+    } catch (error) {
+      throw new Error("stored webhook secret could not be decrypted", { cause: error });
+    }
+    const id = randomUUID();
+    const idempotencyKey = `test-${id}`;
+    const sentAt = this.now().toISOString();
+    const timestamp = String(Math.floor(this.now().getTime() / 1000));
+    const bodyString = JSON.stringify({
+      delivery_id: id,
+      idempotency_key: idempotencyKey,
+      event: "webhook.test",
+      workspace: input.workspaceSlug,
+      endpoint_id: endpoint.id,
+      endpoint_name: endpoint.name,
+      site_id: endpoint.site_id,
+      sent_at: sentAt,
+      message: "VayuOps signed test ping. No operator action was dispatched.",
+    });
+    const signature = signWebhook(secret, timestamp, bodyString);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.deps.config.webhookTimeoutMs);
+    const started = performance.now();
+    let responseCode: number | null = null;
+    let delivered = false;
+    let error: string | null = null;
+    try {
+      const response = await this.fetchImpl(endpoint.url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "user-agent": "VayuOps-Webhook/0.4",
+          "x-vayuops-signature": signature,
+          "x-vayuops-timestamp": timestamp,
+          "x-vayuops-idempotency-key": idempotencyKey,
+        },
+        body: bodyString,
+        signal: controller.signal,
+      });
+      await response.arrayBuffer().catch(() => undefined);
+      responseCode = response.status;
+      delivered = response.ok;
+      if (!response.ok) error = `HTTP ${response.status}`;
+    } catch (caught) {
+      const name = (caught as { name?: string } | null)?.name;
+      error =
+        name === "AbortError" || name === "TimeoutError"
+          ? `timeout after ${this.deps.config.webhookTimeoutMs} ms`
+          : errorText(caught);
+    } finally {
+      clearTimeout(timer);
+    }
+    return {
+      endpoint_id: endpoint.id,
+      endpoint_url: endpoint.url,
+      idempotency_key: idempotencyKey,
+      delivered,
+      response_code: responseCode,
+      latency_ms: Math.max(0, Math.round(performance.now() - started)),
+      error,
+      sent_at: sentAt,
+    };
   }
 
   // -- Mock receiver --------------------------------------------------------

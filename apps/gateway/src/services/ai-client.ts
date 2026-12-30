@@ -139,6 +139,10 @@ export class AiServiceClient {
     return this.requestJson("POST", "/sites/seed", { signal });
   }
 
+  createSite(body: Record<string, unknown>, signal?: AbortSignal): Promise<AiSite> {
+    return this.requestJson<AiSite>("POST", "/sites", { body, signal });
+  }
+
   listHazards(
     filters: { limit?: number; maxDistanceKm?: number } = {},
     signal?: AbortSignal,
