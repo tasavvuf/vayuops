@@ -42,7 +42,7 @@ function safeNextPath(): string {
   if (next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login")) {
     return next;
   }
-  return "/";
+  return "/console";
 }
 
 export function LoginView() {
@@ -93,18 +93,18 @@ export function LoginView() {
               color={colors["--nominal"]}
               backgroundColor="transparent"
               mode="sweep"
-              speed={0.55}
-              trail={0.28}
+              speed={0.45}
+              trail={0.26}
               scale={0.86}
               ringCount={6}
               spokeCount={12}
               targets={6}
-              clutter={0.22}
-              glow={0.35}
-              brightness={0.92}
-              gridOpacity={0.85}
+              clutter={0.18}
+              glow={0.3}
+              brightness={0.9}
+              gridOpacity={0.8}
               lineWidth={1}
-              grain={0.02}
+              grain={0.015}
               opacity={0.9}
               mouseInteraction={false}
               dpr={1.5}
