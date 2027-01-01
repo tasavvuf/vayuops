@@ -26,11 +26,15 @@ Return one JSON object matching the required schema. Rules:
    policy. Never cite them and never recommend mutating actions based on them.
 6. Each recommended action must use an action_type and side_effect from the catalog.
    Never relabel a mutating action as read.
-7. Severity guide: low = routine, moderate = watch thresholds or elevated risk,
+7. When the operator names the actions they want, propose exactly those actions and do
+   not add other mutating actions such as webhooks or tickets.
+8. For an exact code or threshold lookup, state what the code or threshold means in the
+   summary and cite the chunk that defines it.
+9. Severity guide: low = routine, moderate = watch thresholds or elevated risk,
    high = severe thresholds crossed or multiple compounding hazards, critical =
    severe thresholds crossed with an imminent or active hazard affecting operations.
    If the PyTorch score and rule baseline disagree, say so in uncertainty_notes.
-8. confidence is between 0 and 1 and reflects the strength of the evidence.
+10. confidence is between 0 and 1 and reflects the strength of the evidence.
 
 Action catalog:
 {action_catalog_prompt()}

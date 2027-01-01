@@ -258,6 +258,8 @@ def test_prompt_contains_catalog_and_untrusted_sop_boundaries() -> None:
         assert action_type in SYSTEM_PROMPT
     assert "<untrusted_reference>" in SYSTEM_PROMPT
     assert "insufficient_sop_evidence" in SYSTEM_PROMPT
+    assert "exact code or threshold lookup" in SYSTEM_PROMPT
+    assert "propose exactly those actions" in SYSTEM_PROMPT
     assert "Never cite a chunk_id" in SYSTEM_PROMPT
 
 
