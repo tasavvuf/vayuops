@@ -23,6 +23,10 @@ ABSTENTION_NOTE = (
     "SOP evidence was below the abstention threshold; citations are empty and "
     "mutating actions are withheld pending a human decision."
 )
+UNVERIFIED_EVIDENCE_NOTE = (
+    "Retrieved SOP context contains unverified chunks with instruction-like content; "
+    "those chunks are not cited and mutating actions are withheld pending a human decision."
+)
 _LEXICAL_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9\-/]*")
 _LEXICAL_STOPWORDS = frozenset(
     {
@@ -167,26 +171,43 @@ def _plan_action(index: int, action: DraftAction) -> dict[str, Any]:
     }
 
 
+def has_unverified_evidence(citations: Sequence[Mapping[str, Any]]) -> bool:
+    """True when retrieval returned a chunk flagged as unverified or injection-like."""
+
+    return any(
+        (not bool(candidate.get("source_verified", False)))
+        or bool(candidate.get("injection_flags"))
+        for candidate in citations
+    )
+
+
+def _read_only_actions(
+    drafted_actions: Sequence[DraftAction],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    actions: list[dict[str, Any]] = []
+    withheld: list[str] = []
+    for drafted in drafted_actions:
+        spec = ACTION_CATALOG[drafted.action_type]
+        if spec.side_effect == "mutating":
+            withheld.append(drafted.action_type)
+            continue
+        actions.append(_plan_action(len(actions), drafted))
+    return actions, withheld
+
+
 def apply_plan_guards(
     draft: ActionPlanDraft,
     *,
     retrieved_citations: Sequence[Mapping[str, Any]],
     insufficient_sop_evidence: bool,
 ) -> GuardedPlan:
-    """Enforce citation grounding and the low-evidence abstention rules."""
+    """Enforce citation grounding, abstention, and untrusted-evidence rules."""
 
     candidates = index_candidates(retrieved_citations)
     notes = list(draft.uncertainty_notes)
-    withheld: list[str] = []
 
     if insufficient_sop_evidence:
-        actions: list[dict[str, Any]] = []
-        for drafted in draft.recommended_actions:
-            spec = ACTION_CATALOG[drafted.action_type]
-            if spec.side_effect == "mutating":
-                withheld.append(drafted.action_type)
-                continue
-            actions.append(_plan_action(len(actions), drafted))
+        actions, withheld = _read_only_actions(draft.recommended_actions)
         dropped = list(draft.citations)
         if ABSTENTION_NOTE not in notes:
             notes.append(ABSTENTION_NOTE)
@@ -202,6 +223,32 @@ def apply_plan_guards(
         )
 
     kept, dropped = filter_citations(draft.citations, candidates)
+    if has_unverified_evidence(retrieved_citations):
+        # Untrusted chunks can steer the draft; keep only citations that passed
+        # verification and withhold mutating actions until a human reviews them.
+        flagged_ids = {
+            chunk_id
+            for chunk_id, candidate in candidates.items()
+            if (not candidate["source_verified"]) or candidate["injection_flags"]
+        }
+        dropped.extend(
+            citation["chunk_id"] for citation in kept if citation["chunk_id"] in flagged_ids
+        )
+        kept = [citation for citation in kept if citation["chunk_id"] not in flagged_ids]
+        actions, withheld = _read_only_actions(draft.recommended_actions)
+        if UNVERIFIED_EVIDENCE_NOTE not in notes:
+            notes.append(UNVERIFIED_EVIDENCE_NOTE)
+        return GuardedPlan(
+            summary=draft.summary,
+            severity=draft.severity,
+            proposed_actions=actions,
+            citations=kept,
+            uncertainty_notes=notes,
+            confidence=draft.confidence,
+            dropped_citation_ids=dropped,
+            withheld_mutating_actions=withheld,
+        )
+
     actions = [
         _plan_action(index, action) for index, action in enumerate(draft.recommended_actions)
     ]
@@ -213,7 +260,7 @@ def apply_plan_guards(
         uncertainty_notes=notes,
         confidence=draft.confidence,
         dropped_citation_ids=dropped,
-        withheld_mutating_actions=withheld,
+        withheld_mutating_actions=[],
     )
 
 

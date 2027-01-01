@@ -1,6 +1,7 @@
 from app.agent.planning import (
     ABSTENTION_NOTE,
     EXCERPT_LIMIT,
+    UNVERIFIED_EVIDENCE_NOTE,
     apply_edited_plan,
     apply_plan_guards,
     filter_citations,
@@ -153,6 +154,26 @@ def test_insufficient_evidence_withholds_mutating_actions_and_citations() -> Non
     # The original uncertainty note is kept and the abstention note is added once.
     assert guarded.uncertainty_notes[0] == "Peak timing is uncertain by two hours."
     assert guarded.uncertainty_notes.count(ABSTENTION_NOTE) == 1
+
+
+def test_unverified_retrieval_withholds_mutating_actions_and_drops_flagged_citation() -> None:
+    suspicious = _candidate("c-bad")
+    suspicious["source_verified"] = False
+    suspicious["injection_flags"] = ["ignore_instructions", "role_override"]
+    trusted = _candidate("c-good")
+
+    guarded = apply_plan_guards(
+        _draft(citations=["c-bad", "c-good"]),
+        retrieved_citations=[suspicious, trusted],
+        insufficient_sop_evidence=False,
+    )
+
+    assert guarded.withheld_mutating_actions == ["flag_route_delay"]
+    assert [action["action_type"] for action in guarded.proposed_actions] == ["recheck_forecast"]
+    assert [citation["chunk_id"] for citation in guarded.citations] == ["c-good"]
+    assert guarded.dropped_citation_ids == ["c-bad"]
+    assert UNVERIFIED_EVIDENCE_NOTE in guarded.uncertainty_notes
+    assert UNVERIFIED_EVIDENCE_NOTE not in guarded.uncertainty_notes[:1]
 
 
 def test_edited_plan_applies_partial_changes_and_regrounds_citations() -> None:

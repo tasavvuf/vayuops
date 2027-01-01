@@ -536,6 +536,7 @@ def build_graph(deps: AgentDeps, *, checkpointer: Any = None) -> Any:
             ),
         )
         if insufficient or guarded.withheld_mutating_actions:
+            guard_reason = "sop_evidence_below_threshold" if insufficient else "untrusted_retrieval"
             _collect(
                 events,
                 _emit(
@@ -544,7 +545,7 @@ def build_graph(deps: AgentDeps, *, checkpointer: Any = None) -> Any:
                     insufficient_sop_evidence=insufficient,
                     withheld_mutating_actions=guarded.withheld_mutating_actions,
                     withheld_count=len(guarded.withheld_mutating_actions),
-                    reason="sop_evidence_below_threshold" if insufficient else None,
+                    reason=guard_reason,
                 ),
             )
 
