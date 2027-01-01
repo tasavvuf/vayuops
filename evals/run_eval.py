@@ -872,6 +872,7 @@ async def run_suite(
     settings: Settings,
     seed_sites: Mapping[str, Mapping[str, Any]],
     live_client: LLMClient | None,
+    pace_seconds: float = 0.0,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     pricing_at = date.today()
 
@@ -885,6 +886,7 @@ async def run_suite(
 
     results: list[dict[str, Any]] = []
     for index, case in enumerate(cases, start=1):
+        case_started = time.perf_counter()
         result = await run_case(
             case,
             store=store,
@@ -900,6 +902,10 @@ async def run_suite(
             f"[{index:02d}/{len(cases)}] {case['id']} ({case['category']}): {status}",
             flush=True,
         )
+        if pace_seconds > 0 and index < len(cases):
+            remaining = pace_seconds - (time.perf_counter() - case_started)
+            if remaining > 0:
+                await asyncio.sleep(remaining)
 
     self_check: dict[str, Any] = {}
     if mode == "deterministic" and cases:
@@ -940,6 +946,7 @@ def build_report(
     self_check: Mapping[str, Any],
     settings: Settings,
     chunk_count: int,
+    pace_seconds: float = 0.0,
 ) -> dict[str, Any]:
     metrics = aggregate(results)
     categories = category_breakdown(results)
@@ -1001,6 +1008,11 @@ def build_report(
         "Abstention accuracy covers the 8 abstention cases plus the 31 answerable weather, "
         "exact-code, and structured-tool cases; injection cases are scored separately."
     )
+    if pace_seconds > 0:
+        notes.append(
+            f"Live cases were paced at least {pace_seconds:.1f}s apart to stay under the "
+            "provider's per-minute request limit; run latency includes no pacing sleep."
+        )
     return {
         "meta": {
             "mode": mode,
@@ -1047,6 +1059,15 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--no-write", action="store_true", help="do not write report files")
     parser.add_argument("--json", action="store_true", help="print the summary JSON to stdout")
+    parser.add_argument(
+        "--pace-seconds",
+        type=float,
+        default=0.0,
+        help=(
+            "minimum seconds between live case starts; keeps free-tier Gemini keys "
+            "under the per-minute request limit"
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -1093,6 +1114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     settings=settings,
                     seed_sites=seed_sites,
                     live_client=live_client,
+                    pace_seconds=max(0.0, args.pace_seconds),
                 )
             )
             retrieval_modes = asyncio.run(evaluate_retrieval_modes(rag, cases))
@@ -1107,6 +1129,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             self_check=self_check,
             settings=settings,
             chunk_count=int(info["chunk_count"]),
+            pace_seconds=max(0.0, args.pace_seconds),
         )
 
     if not args.no_write:
