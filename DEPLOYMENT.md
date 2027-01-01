@@ -99,6 +99,19 @@ vercel deploy --prod
 new deployment. If the gateway is not live yet, the console falls back to
 `http://localhost:8080` and login will fail in the browser; deploy the backend first.
 
+The project is linked as `vayuops-web` under `itz-dev-tasavvufs-projects` with Root
+Directory `apps/web`. The current production deployment is
+`https://vayuops-web.vercel.app`. It was built with
+`NEXT_PUBLIC_GATEWAY_URL=http://localhost:8080` (recorded honestly in the Vercel
+project env) because no backend is hosted yet. Once the gateway is up, update that
+variable and redeploy:
+
+```bash
+cd apps/web
+vercel env update NEXT_PUBLIC_GATEWAY_URL production --value https://<gateway-host>.onrender.com
+vercel deploy --prod
+```
+
 After Vercel gives you the production domain, set the gateway's `WEB_ORIGIN` to that
 exact origin (no trailing slash) and restart the gateway service so CORS allows the
 frontend. The login page is `/login`; after login the console sends you to

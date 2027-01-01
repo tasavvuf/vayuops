@@ -2,7 +2,7 @@
 
 VayuOps is an operations agent for extreme weather and satellite disruption at ports, container yards, energy corridors, and solar sites. It watches forecasts and open natural-hazard feeds, scores operational risk, retrieves the relevant SOP steps, drafts a response, and delivers signed webhooks only after a human operator approves or edits the action.
 
-Live console: pending first Vercel deployment (steps are in [DEPLOYMENT.md](DEPLOYMENT.md)). The repo is public at [tasavvuf/vayuops](https://github.com/tasavvuf/vayuops).
+Live frontend: [vayuops-web.vercel.app](https://vayuops-web.vercel.app). It is currently built with `NEXT_PUBLIC_GATEWAY_URL=http://localhost:8080` because no backend is hosted yet, so the pages load and the shell reports the gateway offline until you deploy the backend and rebuild with its URL ([DEPLOYMENT.md](DEPLOYMENT.md)). The repo is public at [tasavvuf/vayuops](https://github.com/tasavvuf/vayuops).
 
 > Screenshot / demo GIF placeholder: record the 45-second flow (`/login` -> `/console` -> trigger a run -> approve in `/queue`) and save it as `docs/media/demo.gif` plus a still at `docs/media/console.png`. Embed them here once recorded.
 
