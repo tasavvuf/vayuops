@@ -64,7 +64,7 @@ export async function createGateway(
   app.get("/", (_req, res) => {
     res.json({
       service: "vayuops-gateway",
-      version: "0.4.0",
+      version: "1.0.0",
       endpoints: [
         "/health",
         "/api/auth/login",

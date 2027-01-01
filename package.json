@@ -1,6 +1,6 @@
 {
   "name": "vayuops",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Weather and satellite disruption ops agent with PyTorch risk scoring, hybrid pgvector RAG, and human-in-the-loop webhook execution",
   "license": "MIT",

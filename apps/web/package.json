@@ -1,6 +1,6 @@
 {
   "name": "@vayuops/web",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "private": true,
   "description": "VayuOps operator console: dispatch map, HITL approval queue, SOP retrieval lab, and observability.",
   "license": "MIT",
