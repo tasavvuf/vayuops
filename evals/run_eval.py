@@ -76,6 +76,8 @@ RETRIEVAL_LIMIT = 5
 _PROFILE_DEFAULTS = (22.0, 12.0, 20.0, 0.0, 1012.0, 10000.0, 1)
 _PROFILES: dict[str, tuple[float, float, float, float, float, float, int]] = {
     "calm": (22.0, 10.0, 18.0, 0.0, 1015.0, 10000.0, 0),
+    # 57 km/h is above the 55 km/h watch line but below the 60 km/h CRANE-L2 line.
+    "watch_low": (26.0, 38.0, 57.0, 0.0, 1004.0, 9000.0, 2),
     "watch_wind": (26.0, 38.0, 62.0, 0.0, 1004.0, 9000.0, 2),
     "severe_wind": (27.0, 58.0, 98.0, 12.0, 994.0, 2500.0, 95),
     "storm_coastal": (25.0, 52.0, 92.0, 22.0, 990.0, 1800.0, 95),
