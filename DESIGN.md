@@ -14,19 +14,22 @@ This file is the source of truth for `apps/web`. Before writing frontend code, c
 
 ## Palette
 
-Use CSS custom properties in `globals.css`; no raw hex values in components.
+Use CSS custom properties in `globals.css`; no raw hex values in components. MapLibre paint specs are the one exception because MapLibre expressions cannot read CSS variables; `dispatch-map.tsx` keeps hex values there that match these tokens.
+
+The palette started from a matte charcoal constitution (`#1c1c1c` canvas, `#232323` surface, `#2c2c2c` hairlines, `#ededed` ink, `#8c8c8c` muted). The Oceanic Barometer revision keeps those roles and values close: `#1c1c1c` remains `--canvas-mid`, surfaces moved from `#232323` to `#222526`, hairlines became 8% white, and text moved to bone `#f2f1ed`. The current implementation tokens are:
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--canvas` | `#1c1c1c` | App background, map surround |
-| `--surface` | `#232323` | Panels, cards, table rows, popovers |
-| `--surface-raised` | `#272727` | Hover rows, selected rows, inputs |
-| `--surface-sunken` | `#181818` | Wells, code blocks, timeline gutters |
-| `--hairline` | `#2c2c2c` | 1px borders, dividers, table rules |
-| `--hairline-strong` | `#3a3a3a` | Input borders on hover, focused panels |
-| `--ink` | `#ededed` | Primary text, primary numbers |
-| `--ink-muted` | `#8c8c8c` | Labels, metadata, secondary text |
-| `--ink-faint` | `#5f5f5f` | Disabled text, axis ticks (non-essential only) |
+| `--canvas` | `#121516` | App background, map surround, Act I abyssal canvas |
+| `--canvas-mid` | `#1c1c1c` | Mid-depth canvas bands and map panes |
+| `--surface` | `#222526` | Panels, cards, table rows, popovers |
+| `--surface-raised` | `#292d2e` | Hover rows, selected rows, inputs |
+| `--surface-sunken` | `#0e1112` | Wells, code blocks, timeline gutters |
+| `--hairline` | `rgba(255, 255, 255, 0.08)` | 1px borders, dividers, table rules |
+| `--hairline-strong` | `rgba(255, 255, 255, 0.14)` | Input borders on hover, focused panels |
+| `--ink` | `#f2f1ed` | Primary text, primary numbers (bone ink) |
+| `--ink-muted` | `#8f9293` | Labels, metadata, secondary text |
+| `--ink-faint` | `#5a5e5f` | Disabled text, axis ticks (non-essential only) |
 | `--nominal` | `#4ea8a0` | Oxidized teal: nominal class, delivered, healthy |
 | `--warning` | `#e59a3c` | Amber: watch class, awaiting approval, stale, single accent |
 | `--critical` | `#d15959` | Muted crimson: severe class fills, strokes, icons, large text |
@@ -39,17 +42,18 @@ Rules:
 - Teal and crimson are state colors, not decoration. A nominal site is teal; a watch site is amber; a severe site is crimson.
 - Status never relies on color alone. Pair every color with a text label, icon, or pattern (for example `SEVERE`, `WATCH`, `NOMINAL` in mono uppercase, or a filled versus hollow map marker).
 - Tinted backgrounds are allowed only as very low-alpha washes (6 to 10 percent) of the state color. No saturated cards, no gradient washes.
-- Contrast, measured with the WCAG relative-luminance formula: primary ink on canvas is 14.56:1, muted ink on surface is 4.67:1, amber on canvas is 7.32:1, teal on canvas is 6.03:1. The crimson fill `#d15959` is 4.29:1 on canvas and 3.95:1 on surface, so small crimson text uses `--critical-ink` (`#e07a7a`, 5.41:1 on surface, 4.81:1 on hairlines). Do not use `--ink-faint` for essential text; it is 2.46:1 on surface and only for disabled or decorative marks. Do not place muted ink on sunken surface below 14px. State labels on tinted washes use the state text color at full opacity.
+- Contrast, measured with the WCAG relative-luminance formula on the Oceanic Barometer tokens: primary ink on canvas is 16.23:1, muted ink on surface is 4.92:1, muted ink on canvas is 5.85:1, amber on canvas is 7.88:1, teal on canvas is 6.49:1. The crimson fill `#d15959` is 4.62:1 on canvas and 3.88:1 on surface, so small crimson text uses `--critical-ink` (`#e07a7a`, 5.32:1 on surface, 6.32:1 on canvas). Do not use `--ink-faint` for essential text; it is 2.35:1 on surface and only for disabled or decorative marks. Do not place muted ink on sunken surface below 14px. State labels on tinted washes use the state text color at full opacity.
 
 ## Typography
 
 - UI: **Geist** (fallback `Inter`, then system sans). Loaded through `next/font` so there is no layout shift.
-- Data: **JetBrains Mono** (fallback `IBM Plex Mono`, then ui-monospace). Every number that an operator compares across rows or time uses this face with `font-variant-numeric: tabular-nums`: coordinates, wind speed and gust, pressure, precipitation, visibility, temperature, latency, token counts, cost, distance, timestamps.
+- Display accent (Act I `/` only): **Instrument Serif** italic for editorial chapter lines. Never used for controls, tables, or operational data.
+- Data: **IBM Plex Mono** (fallback `JetBrains Mono`, then ui-monospace), the `--font-ibm-plex-mono` variable. Every number that an operator compares across rows or time uses `font-mono-data` with `tabular-nums`: coordinates, wind speed and gust, pressure, precipitation, visibility, temperature, latency, token counts, cost, distance, timestamps.
 - Base body 14px with 1.45 line-height in the app shell; 16px/1.55 for long-form text such as SOP previews.
 - Labels: 11px uppercase, letter-spacing `0.08em`, weight 500, muted ink.
-- Panel titles: 13px weight 600, sentence case. Page titles: 20px weight 600. No display type, no oversized hero numbers.
+- Panel titles: 13px weight 600, sentence case. Page titles: 20px weight 600. No oversized marketing hero headlines on operations screens; Act I uses its display type deliberately on `/` only.
 - Data values: 13px to 15px mono. A KPI is a label plus a value plus a unit; never a giant gradient number.
-- Negative letter-spacing only on page titles above 20px. Do not use italic for emphasis.
+- Negative letter-spacing only on page titles above 20px. Do not use italic for emphasis on operations screens.
 
 ## Space, shape, and depth
 
@@ -61,10 +65,15 @@ Rules:
 
 ## Layout
 
-- App shell: 56px top bar (product mark, workspace, live clock in UTC mono, connection state), 220px left navigation rail when width is at least 1024px, content area, and a right detail drawer of 380px to 440px for the selected site or run. Navigation collapses into a top sheet or icon rail below 1024px.
-- Primary console (`/`): full-bleed map on the left, site list and risk strip in a 360px column on the right, detail drawer overlays or docks without hiding the selected marker. A bottom timeline strip shows the 72-hour forecast window and hazard timestamps.
-- Run detail (`/runs/[id]`): three columns on wide screens: trace timeline, drafted action diff, evidence citations. On narrow screens they stack in that order.
-- Approvals (`/approvals`): queue on the left, review pane on the right. The approve action is a deliberate drag-to-confirm control with a keyboard fallback.
+- App shell: compact 48px top bar (product mark, live clock in UTC mono, command palette, connection state) and a fixed 56px icon navigation rail with tooltips and a badge for awaiting approvals from 768px up; content area, with resizable side panels on `/console` and `/queue` for the selected site or run. Navigation collapses into a sheet below 768px.
+- Act I landing (`/`): the Oceanic Barometer editorial showcase. It reads from `RISK_EVAL_REPORT` and the gateway health endpoints, links into `/console`, and forwards old `/?site=<id>` deep links to `/console?site=<id>`.
+- Dispatch console (`/console`): MapLibre map (bundled Natural Earth 110m vector atlas by default, optional OpenFreeMap dark tiles with fallback) plus a resizable site strip, 24h weather strip, PyTorch vs rule baseline bars, and SSE triage trace. Selection docks without hiding the selected marker.
+- Run detail lives in the approval queue (`/queue?run=<id>`): trace timeline, drafted plan and edit diff, evidence citations, and delivery receipts. On narrow screens they stack in that order.
+- Approvals (`/queue`): queue on the left, review pane on the right. The approve dialog uses a deliberate "slide to arm" control (range input) with a keyboard fallback (`End` key) before the approve button enables. Rejection requires a reason tag.
+- SOP library (`/sops`): upload dropzone, indexed documents table, and dense vs lexical vs hybrid comparison with local RRF `k`/weight preview sliders.
+- Observability (`/observability`): latency percentiles, token spend, model usage, feedback tags, risk distribution, eval report.
+- Onboarding (`/onboarding`): two-step site and webhook setup with a coordinate pad and signed test ping.
+- Login (`/login`): split sign-in beside a single `Radar` canvas; default target after login is `/console`.
 - Typography and density favor scanning: 36px to 40px table rows, sticky table headers, monospaced numeric columns, right-aligned numbers.
 - Loading uses skeletons that match final geometry and height. Empty states state what is missing and the one action that fixes it. Error states show what failed, the last known value, and a retry control.
 
@@ -80,7 +89,7 @@ Rules:
 - Every drag surface exposes pointer, touch, and keyboard controls (arrow keys move by one step, Home/End jump to the boundary). Use pointer capture and never rely on hover alone.
 - Interactive hit targets are at least 44px on touch and at least 32px with 8px spacing on desktop. Visible `:focus-visible` ring on every control. `cursor: grab` / `grabbing` on draggable handles.
 - Optimistic updates only for reversible UI state. Approvals, rejections, and webhook sends wait for server confirmation and show pending state in place.
-- Keyboard shortcuts: `/` focuses search, `j`/`k` move through sites, `g r` goes to runs, `g a` goes to approvals, `Escape` closes drawers. A `?` overlay lists shortcuts.
+- Keyboard shortcuts: `/` opens the command palette, `?` opens the shortcut list, `g h` `/`, `g d` `/console`, `g a` `/queue`, `g s` `/sops`, `g o` `/observability`, `g n` `/onboarding`, `j`/`k` move through sites on `/console` and through runs on `/queue`, `A`/`E`/`R` focus approve, edit JSON, and reject on the open run, `Escape` closes drawers and dialogs. Shortcuts pause while typing in an input, textarea, or select.
 - Toasts sit bottom-left, last 5 seconds, never stack more than three, and never cover the approval control.
 - No fake progress bars, no pulsing "AI is thinking" orbs, no typewriter text. Streaming tokens appear as plain text with a thin amber caret; reasoning steps are a timestamped trace list with durations.
 
@@ -101,7 +110,7 @@ Rules:
 - `bg-slate-950`, `bg-black`, Tailwind indigo/violet/cyan palettes, or default shadcn dark zinc without the tokens above.
 - Emoji KPI grids, emoji icons, emoji status markers, emoji anywhere in the interface.
 - Fake pulsing AI orbs, synthetic "thinking" animations, fake live tickers, fake metrics, fake testimonials.
-- Generic marketing hero pages with a centered headline and gradient call-to-action. The landing route is the console itself.
+- Generic marketing hero pages with a centered headline, invented claims, or a gradient call-to-action. Act I `/` is a data-backed editorial overview with real repo metrics and a link into `/console`, not a sales page.
 - 3D tilt cards, parallax hero sections, confetti, excessive rounded corners, pill forests, neon map tiles.
 - Hover-only affordances and drag-only interactions without keyboard equivalents.
 
