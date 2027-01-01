@@ -17,4 +17,5 @@ COPY sample_data /app/sample_data
 WORKDIR /app/apps/ai-service
 EXPOSE 8000
 
-CMD [".venv/bin/uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Respect PORT when a host injects it (Render sets PORT for Docker services).
+CMD ["sh", "-c", ".venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

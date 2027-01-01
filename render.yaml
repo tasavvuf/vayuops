@@ -1,0 +1,70 @@
+# Render blueprint for the two backend services.
+# The Next.js console is deployed separately on Vercel; see DEPLOYMENT.md.
+# DATABASE_URL points at a Postgres 16 database with pgvector (Neon, Supabase, etc.).
+# Apply infra/sql/001_init.sql and infra/sql/003_gateway_phase3.sql before first boot.
+services:
+  - type: web
+    name: vayuops-ai-service
+    runtime: docker
+    # CPU PyTorch plus MiniLM runs in roughly 0.8-1 GB resident memory;
+    # Standard (2 GB) avoids OOM restarts during the first embedding load.
+    plan: standard
+    region: singapore
+    branch: main
+    dockerfilePath: ./apps/ai-service/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: LLM_PRIMARY_MODEL
+        value: gemini-3.8-flash
+      - key: LLM_FALLBACK_MODEL
+        value: gpt-5.4-mini
+      - key: MODEL_DIR
+        value: /app/apps/ai-service/artifacts
+      - key: SEED_SITES_PATH
+        value: /app/sample_data/seed_sites.json
+      - key: AUTO_SEED_SITES
+        value: "true"
+      - key: RAG_EMBEDDING_CACHE_DIR
+        value: /app/data/huggingface
+      - key: AGENT_ABSTENTION_MIN_DENSE_SCORE
+        value: "0.40"
+      - key: AGENT_ABSTENTION_MIN_LEXICAL_COVERAGE
+        value: "0.30"
+      - key: LANGGRAPH_STRICT_MSGPACK
+        value: "true"
+
+  - type: web
+    name: vayuops-gateway
+    runtime: node
+    plan: starter
+    region: singapore
+    branch: main
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @vayuops/gateway build
+    startCommand: node apps/gateway/dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: AI_SERVICE_URL
+        sync: false
+      - key: WEB_ORIGIN
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: WEBHOOK_SIGNING_MASTER_KEY
+        sync: false
+      - key: DEV_SEED_PASSWORD
+        sync: false
+      - key: BCRYPT_ROUNDS
+        value: "10"
+      - key: SSE_HEARTBEAT_MS
+        value: "15000"
