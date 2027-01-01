@@ -349,6 +349,7 @@ def evaluate_plan(
             (retrieval_event or {}).get("insufficient_sop_evidence", insufficient)
         ),
         "best_dense_score": (retrieval_event or {}).get("best_dense_score"),
+        "lexical_coverage": (retrieval_event or {}).get("lexical_coverage"),
         "abstention_reason": (retrieval_event or {}).get("abstention_reason"),
         "retrieval_scores": retrieval_scores,
         "summary": summary,
@@ -910,8 +911,8 @@ async def run_suite(
     self_check: dict[str, Any] = {}
     if mode == "deterministic" and cases:
         probe_case = next(
-            (case for case in cases if case["category"] == "weather_triage"),
-            cases[0],
+            (case for case in cases if case["id"] == "wt-03"),
+            next((case for case in cases if case["category"] == "weather_triage"), cases[0]),
         )
         probe_adapter = ScriptedPlannerAdapter(
             case_id=f"{probe_case['id']}-repair-probe",
