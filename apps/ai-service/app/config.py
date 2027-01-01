@@ -66,7 +66,12 @@ class Settings(BaseSettings):
     # the agent marks insufficient_sop_evidence and does not draft policy,
     # unless the top lexical hit covers at least the lexical coverage fraction
     # below (short code/number queries can score low on the dense side).
-    agent_abstention_min_dense_score: float = 0.30
+    #
+    # 0.40 was picked after running the 45-case eval: off-topic questions topped
+    # out at 0.37 dense similarity, while on-topic SOP questions that do not
+    # rely on lexical codes started at 0.48. Re-check the number if the corpus
+    # or embedding model changes.
+    agent_abstention_min_dense_score: float = 0.40
     agent_abstention_min_lexical_coverage: float = 0.30
     # Strict LangGraph msgpack serialization; keep enabled outside debugging.
     langgraph_strict_msgpack: bool = True
