@@ -1,9 +1,11 @@
 name: vayuops
 
 # Default `docker compose up` starts Postgres + ai-service (ingestion, risk scoring, RAG, agent).
-# `docker compose --profile full up --build` adds the gateway and the Phase 4 web placeholder.
+# `docker compose --profile full up --build` adds the gateway and the Next.js console.
 # The gateway image runs with NODE_ENV=production, so it needs real JWT_SECRET and
 # WEBHOOK_SIGNING_MASTER_KEY values (see .env.example; the placeholder defaults are rejected).
+# NEXT_PUBLIC_GATEWAY_URL is passed as a build arg to the web image because Next.js
+# inlines NEXT_PUBLIC_* values during the build.
 # Local dev without Docker can leave DATABASE_URL empty and run services with uv / pnpm.
 
 services:
@@ -94,8 +96,8 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
-    environment:
-      NEXT_PUBLIC_GATEWAY_URL: http://localhost:8080
+      args:
+        NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL:-http://localhost:8080}
     ports:
       - "3000:3000"
     depends_on:
