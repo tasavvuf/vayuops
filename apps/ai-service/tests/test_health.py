@@ -2,6 +2,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app import __version__
 from app.config import Settings
 from app.main import create_app
 
@@ -24,7 +25,7 @@ def test_health(tmp_path: Path) -> None:
     assert body == {
         "status": "ok",
         "service": "vayuops-ai-service",
-        "version": "0.4.0",
+        "version": __version__,
         "store": "sqlite",
         "model_loaded": False,
     }
