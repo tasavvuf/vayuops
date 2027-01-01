@@ -469,7 +469,9 @@ describe("admin feedback export", () => {
       .set(bearer(tenant.admin.token));
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toContain("application/x-ndjson");
-    expect(res.headers["content-disposition"]).toContain("vayuops-feedback-2026-");
+    expect(res.headers["content-disposition"]).toMatch(
+      /^attachment; filename="vayuops-feedback-\d{4}-\d{2}-\d{2}\.jsonl"$/,
+    );
     const lines = (res.text ?? "").trim().split("\n");
     expect(lines).toHaveLength(1);
     const record = JSON.parse(lines[0]!);
