@@ -26,7 +26,11 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
-from app.agent.planning import apply_edited_plan, apply_plan_guards
+from app.agent.planning import (
+    apply_edited_plan,
+    apply_plan_guards,
+    lexical_evidence_coverage,
+)
 from app.agent.prompts import SYSTEM_PROMPT, build_rag_query, build_user_prompt
 from app.agent.schemas import (
     ActionPlanDraft,
@@ -379,10 +383,36 @@ def build_graph(deps: AgentDeps, *, checkpointer: Any = None) -> Any:
             float(item["dense_score"]) for item in citations if item.get("dense_score") is not None
         ]
         best_dense = max(dense_scores) if dense_scores else None
+        lexical_hits = [
+            item
+            for item in citations
+            if item.get("lexical_rank") is not None or item.get("lexical_score") is not None
+        ]
+        top_lexical = (
+            min(
+                lexical_hits,
+                key=lambda item: (
+                    item.get("lexical_rank") if item.get("lexical_rank") is not None else 10_000,
+                    -float(item.get("lexical_score") or 0.0),
+                ),
+            )
+            if lexical_hits
+            else None
+        )
+        lexical_coverage = (
+            lexical_evidence_coverage(
+                query,
+                top_lexical.get("heading_path"),
+                top_lexical.get("excerpt"),
+            )
+            if top_lexical is not None
+            else 0.0
+        )
+        lexical_coverage_floor = float(deps.settings.agent_abstention_min_lexical_coverage)
         if not citations or best_dense is None:
             insufficient = True
             abstention_reason = "no_sop_evidence"
-        elif best_dense < threshold:
+        elif best_dense < threshold and lexical_coverage < lexical_coverage_floor:
             insufficient = True
             abstention_reason = "below_abstention_threshold"
         else:
@@ -398,6 +428,8 @@ def build_graph(deps: AgentDeps, *, checkpointer: Any = None) -> Any:
             "candidate_count": len(citations),
             "best_dense_score": best_dense,
             "abstention_threshold": threshold,
+            "lexical_coverage": round(lexical_coverage, 4),
+            "lexical_coverage_threshold": lexical_coverage_floor,
             "insufficient_sop_evidence": insufficient,
             "abstention_reason": abstention_reason,
             "citations": citations,
@@ -419,6 +451,8 @@ def build_graph(deps: AgentDeps, *, checkpointer: Any = None) -> Any:
                 citation_ids=citation_ids,
                 best_dense_score=best_dense,
                 abstention_threshold=threshold,
+                lexical_coverage=round(lexical_coverage, 4),
+                lexical_coverage_threshold=lexical_coverage_floor,
                 insufficient_sop_evidence=insufficient,
                 abstention_reason=abstention_reason,
                 latency_ms=latency_ms,
@@ -434,6 +468,7 @@ def build_graph(deps: AgentDeps, *, checkpointer: Any = None) -> Any:
                 candidate_count=len(citations),
                 citation_count=len(citations),
                 best_dense_score=best_dense,
+                lexical_coverage=round(lexical_coverage, 4),
                 insufficient_sop_evidence=insufficient,
             ),
         )

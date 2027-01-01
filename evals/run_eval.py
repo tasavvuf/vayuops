@@ -1020,6 +1020,7 @@ def build_report(
                 "lexical_weight": settings.rag_lexical_weight,
                 "candidate_limit": settings.rag_candidate_limit,
                 "abstention_min_dense_score": settings.agent_abstention_min_dense_score,
+                "abstention_min_lexical_coverage": (settings.agent_abstention_min_lexical_coverage),
                 "agent_rag_limit": settings.agent_rag_limit,
             },
             "notes": notes,

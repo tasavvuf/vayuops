@@ -344,9 +344,7 @@ async def test_happy_path_pauses_at_gate_with_grounded_plan(
     assert types.count("tool_call") == 3
     assert "retrieval" in types and "llm_call" in types and "citation_filter" in types
     assert types.count("node_start") == 5  # four context nodes + gate start
-    assert [event["seq"] for event in emitter.events] == list(
-        range(1, len(emitter.events) + 1)
-    )
+    assert [event["seq"] for event in emitter.events] == list(range(1, len(emitter.events) + 1))
     citation_event = next(e for e in emitter.events if e["type"] == "citation_filter")
     assert citation_event["dropped_citation_ids"] == ["ghost-chunk"]
     assert citation_event["kept_count"] == 1
@@ -539,9 +537,7 @@ async def test_rejected_run_never_enters_execution(store: SQLiteStore, tmp_path:
     }
     assert final["citations"][0]["chunk_id"] == "chunk-1"
     # No execution node ran; finalize_execution alone produced the empty action list.
-    node_starts = [
-        event["node"] for event in emitter.events if event["type"] == "node_start"
-    ]
+    node_starts = [event["node"] for event in emitter.events if event["type"] == "node_start"]
     assert node_starts == ["human_approval_gate", "finalize_execution"]
     final_event = emitter.events[-1]
     assert final_event["type"] == "final"
@@ -601,6 +597,51 @@ async def test_low_evidence_abstains_without_gate(store: SQLiteStore, tmp_path: 
     guard_event = next(e for e in emitter.events if e["type"] == "action_guard")
     assert guard_event["withheld_mutating_actions"] == ["flag_route_delay"]
     assert emitter.events[-1]["type"] == "final"
+
+
+async def test_low_dense_score_with_strong_lexical_code_match_keeps_evidence(
+    store: SQLiteStore, tmp_path: Path
+) -> None:
+    site = _seed_site(store)
+    code_citations = [
+        {
+            "chunk_id": "chunk-1",
+            "document_id": "doc-1",
+            "document_title": "Fleet Flood Rerouting and Staging SOP",
+            "page_num": 1,
+            "heading_path": "2. Flood trigger thresholds",
+            "excerpt": (
+                "FLOOD-R2 triggers when standing water reaches 150 mm at a marked underpass."
+            ),
+            "dense_rank": 4,
+            "lexical_rank": 1,
+            "rrf_score": 0.03,
+            "dense_score": 0.21,
+            "lexical_score": 9.4,
+            "source_verified": True,
+            "injection_flags": [],
+        }
+    ]
+    rag = FakeRag(citations=code_citations)
+    graph, _adapter = _graph(store, tmp_path, rag=rag)
+    emitter = TraceEmitter("run-thread-1", "thread-1")
+    request = _request(site["id"])
+    request = request.model_copy(
+        update={"query": "150 mm underpass", "trigger_reason": "threshold lookup"}
+    )
+
+    result = await graph.ainvoke(
+        initial_state(request),
+        _config("thread-1", emitter),
+    )
+
+    assert result["insufficient_sop_evidence"] is False
+    assert result["retrieval"]["best_dense_score"] == pytest.approx(0.21)
+    assert result["retrieval"]["lexical_coverage"] == 1.0
+    assert result["retrieval"]["abstention_reason"] is None
+    retrieval_event = next(e for e in emitter.events if e["type"] == "retrieval")
+    assert retrieval_event["insufficient_sop_evidence"] is False
+    assert retrieval_event["lexical_coverage"] == 1.0
 
 
 async def test_missing_workspace_is_insufficient_evidence(
@@ -732,6 +773,4 @@ async def test_resume_on_same_emitter_does_not_repeat_interrupt(
     assert resumed_types[0] == "node_start"
     assert "interrupt" not in resumed_types
     assert resumed_types[-1] == "final"
-    assert [event["seq"] for event in emitter.events] == list(
-        range(1, len(emitter.events) + 1)
-    )
+    assert [event["seq"] for event in emitter.events] == list(range(1, len(emitter.events) + 1))

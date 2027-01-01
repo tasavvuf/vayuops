@@ -5,6 +5,7 @@ from app.agent.planning import (
     apply_plan_guards,
     filter_citations,
     index_candidates,
+    lexical_evidence_coverage,
 )
 from app.agent.prompts import (
     SYSTEM_PROMPT,
@@ -16,6 +17,34 @@ from app.agent.schemas import (
     ActionPlanDraft,
     EditedPlanPayload,
 )
+
+
+def test_lexical_evidence_coverage_matches_codes_and_ignores_off_topic_text() -> None:
+    assert (
+        lexical_evidence_coverage(
+            "150 mm underpass threshold lookup",
+            "2. Flood trigger thresholds",
+            "Standing water of 150 mm at a marked underpass triggers FLOOD-R2.",
+        )
+        == 1.0
+    )
+    assert (
+        lexical_evidence_coverage(
+            "CRANE-L2",
+            "2. Warning levels and thresholds > 2.2 CRANE-L2 suspension level",
+            "Gusts at or above 60 km/h.",
+        )
+        == 1.0
+    )
+    assert (
+        lexical_evidence_coverage(
+            "How do I reset an Active Directory password?",
+            "1. Purpose and scope",
+            "This SOP covers port wind operations.",
+        )
+        == 0.0
+    )
+    assert lexical_evidence_coverage("the and of", "heading", "body") == 0.0
 
 
 def _candidate(chunk_id: str, *, dense_score: float = 0.8, excerpt: str = "SOP excerpt") -> dict:

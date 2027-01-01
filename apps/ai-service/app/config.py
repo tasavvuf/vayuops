@@ -63,8 +63,11 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.1
     agent_rag_limit: int = 5
     # Minimum dense cosine similarity of the best retrieved chunk. Below this
-    # the agent marks insufficient_sop_evidence and does not draft policy.
+    # the agent marks insufficient_sop_evidence and does not draft policy,
+    # unless the top lexical hit covers at least the lexical coverage fraction
+    # below (short code/number queries can score low on the dense side).
     agent_abstention_min_dense_score: float = 0.30
+    agent_abstention_min_lexical_coverage: float = 0.30
     # Strict LangGraph msgpack serialization; keep enabled outside debugging.
     langgraph_strict_msgpack: bool = True
     # Optional override for the local SQLite checkpointer file.

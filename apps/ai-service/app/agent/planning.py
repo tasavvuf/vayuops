@@ -6,6 +6,7 @@ safety rules around retrieved SOP evidence can be unit tested directly.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -22,6 +23,79 @@ ABSTENTION_NOTE = (
     "SOP evidence was below the abstention threshold; citations are empty and "
     "mutating actions are withheld pending a human decision."
 )
+_LEXICAL_TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9\-/]*")
+_LEXICAL_STOPWORDS = frozenset(
+    {
+        "a",
+        "all",
+        "an",
+        "and",
+        "any",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "can",
+        "code",
+        "do",
+        "does",
+        "for",
+        "from",
+        "how",
+        "i",
+        "if",
+        "in",
+        "is",
+        "it",
+        "lookup",
+        "of",
+        "on",
+        "or",
+        "should",
+        "the",
+        "threshold",
+        "to",
+        "was",
+        "we",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "why",
+        "will",
+        "with",
+        "you",
+        "your",
+    }
+)
+
+
+def lexical_evidence_coverage(
+    query: str,
+    heading_path: str | None,
+    excerpt: str | None,
+) -> float:
+    """Fraction of meaningful query tokens that appear in one retrieved chunk.
+
+    Short code and measurement queries ("CRANE-L2", "150 mm underpass") often get
+    low dense cosine scores because the embedder treats codes and numbers poorly.
+    Strong lexical overlap with the best lexical hit is a separate evidence
+    signal so the abstention guard does not discard those chunks.
+    """
+
+    query_tokens = {
+        token
+        for token in _LEXICAL_TOKEN_RE.findall(query.lower())
+        if len(token) >= 2 and token not in _LEXICAL_STOPWORDS
+    }
+    if not query_tokens:
+        return 0.0
+    haystack = f"{heading_path or ''} {excerpt or ''}".lower()
+    haystack_tokens = set(_LEXICAL_TOKEN_RE.findall(haystack))
+    matched = len(query_tokens & haystack_tokens)
+    return matched / len(query_tokens)
 
 
 @dataclass(frozen=True)
