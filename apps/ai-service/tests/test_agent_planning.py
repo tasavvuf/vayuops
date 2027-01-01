@@ -219,9 +219,16 @@ def test_rag_query_and_user_prompt_are_bounded_and_include_evidence_flags() -> N
         trigger_reason="gust alert",
         query="Check berth closures",
     )
-    assert query.startswith("Mundra Port port severe weather disruption Severe Storms")
-    assert "Cyclone Alpha" in query and "gust alert" in query
-    assert query.endswith("standard operating procedure")
+    # With an operator query, retrieval uses the question plus the trigger reason only.
+    assert query == "Check berth closures gust alert"
+    built = build_rag_query(
+        site={"name": "Mundra Port", "site_type": "port"},
+        hazards=[{"category": "Severe Storms", "title": "Cyclone Alpha"}],
+        risk={"risk_class": 2, "rule_baseline_class": 1},
+        trigger_reason="gust alert",
+    )
+    assert built.startswith("Mundra Port port severe weather disruption Severe Storms")
+    assert "Cyclone Alpha" in built and built.endswith("gust alert standard operating procedure")
     assert len(build_rag_query(site={"name": "x" * 900}, hazards=[], risk={})) == 500
 
     prompt = build_user_prompt(

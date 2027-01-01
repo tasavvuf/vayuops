@@ -43,7 +43,21 @@ def build_rag_query(
     trigger_reason: str | None = None,
     query: str | None = None,
 ) -> str:
-    """Build a short retrieval query from the incident context."""
+    """Build a short retrieval query from the incident context.
+
+    When the operator supplied a question, that question plus the trigger reason
+    is the retrieval query. Boilerplate like the site name, site type, risk label,
+    and "standard operating procedure" dilutes both dense similarities and
+    lexical matches; the eval run showed it dropping hybrid Recall@5 and letting
+    off-topic questions score above the abstention threshold.
+    """
+
+    question_parts: list[str] = []
+    if query and query.strip():
+        question_parts.append(query.strip())
+        if trigger_reason and trigger_reason.strip():
+            question_parts.append(trigger_reason.strip())
+        return " ".join(question_parts).strip()[:500]
 
     parts: list[str] = [str(site.get("name") or ""), str(site.get("site_type") or "")]
     risk_class = risk.get("risk_class")
@@ -59,8 +73,6 @@ def build_rag_query(
             parts.append(f"{category} {title}".strip())
     if trigger_reason:
         parts.append(trigger_reason.strip())
-    if query:
-        parts.append(query.strip())
     parts.append("standard operating procedure")
     return " ".join(part for part in parts if part).strip()[:500]
 

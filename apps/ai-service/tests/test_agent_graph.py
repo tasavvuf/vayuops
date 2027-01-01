@@ -329,7 +329,7 @@ async def test_happy_path_pauses_at_gate_with_grounded_plan(
     assert rag.queries and rag.queries[0]["mode"] == "hybrid"
     assert rag.queries[0]["workspace_slug"] == "default"
     assert rag.queries[0]["limit"] == 5
-    assert "Mundra Port" in rag.queries[0]["query"]
+    assert rag.queries[0]["query"] == "Check berth closures gust alert"
 
     # Only the safe, non-empty context is sent to the model.
     assert len(adapter.calls) == 1
