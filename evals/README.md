@@ -1,6 +1,6 @@
 # evals
 
-This directory holds the regression harness for the VayuOps agent. It runs the real
+This directory holds the regression suite for the VayuOps agent. It runs the real
 FastAPI agent graph and retrieval code against a fixed set of SOP questions, then
 scores the output plan. The point is to catch prompt, retrieval, and guard changes
 that quietly break citations or let the model follow instructions inside an uploaded

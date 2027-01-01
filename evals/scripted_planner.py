@@ -3,7 +3,7 @@
 This is a small keyword planner, not a model. It reads the serialized user
 prompt, pulls citation chunk ids and verification flags out of the
 ``<untrusted_reference>`` blocks, and returns a schema-valid plan. The eval
-harness uses it so CI can exercise retrieval, the abstention guard, citation
+suite uses it so CI can exercise retrieval, the abstention guard, citation
 filtering, Pydantic validation, repair retry, and injection handling without
 spending tokens.
 

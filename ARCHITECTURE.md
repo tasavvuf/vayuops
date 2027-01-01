@@ -195,6 +195,6 @@ Auth middleware reloads the user row on every request, so a role change or delet
 
 - `README.md`: setup, results, and trade-offs
 - `DEPLOYMENT.md`: Vercel, Render, and Docker Compose setup
-- `evals/README.md`: regression harness and latest report
+- `evals/README.md`: eval runner and latest report
 - `experiments/risk_model_report.md` and `experiments/rag_notes.md`: raw experiment notes
 - `DESIGN.md`: UI constitution and component ledger
