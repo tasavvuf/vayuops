@@ -74,9 +74,10 @@ class Settings(BaseSettings):
     # below (short code/number queries can score low on the dense side).
     #
     # Gemini embeddings score out-of-domain queries around 0.58-0.69 and
-    # on-topic queries from 0.70 up on the current 45-case eval. MiniLM used
-    # 0.40 because its cosine scale is wider. This gap is narrow (0.685 to
-    # 0.698), so re-check it whenever the embedding model or corpus changes.
+    # on-topic queries from 0.70 up on the current 45-case eval. The threshold
+    # was 0.40 under MiniLM because its cosine scale is wider. This gap is
+    # narrow (0.685 to 0.698), so re-check it whenever the embedding model or
+    # corpus changes.
     agent_abstention_min_dense_score: float = 0.69
     agent_abstention_min_lexical_coverage: float = 0.30
     # Strict LangGraph msgpack serialization; keep enabled outside debugging.
