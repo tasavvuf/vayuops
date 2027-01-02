@@ -5,9 +5,10 @@ Run after starting apps/ai-service:
 
     python sample_data/seed_sops.py --api-url http://localhost:8000
 
-The first upload loads the embedding model on the service side, so allow
-30-60 seconds on a CPU-only laptop. Re-running is safe: the service deduplicates
-by SHA-256 per workspace and returns the existing document.
+The first upload embeds chunks through the configured embedder (Gemini by
+default, so GEMINI_API_KEY must be set; legacy local MiniLM needs the train
+extra). Re-running is safe: the service deduplicates by SHA-256 per workspace
+and returns the existing document.
 
 Uses only the standard library so it runs outside the service virtualenv.
 """
