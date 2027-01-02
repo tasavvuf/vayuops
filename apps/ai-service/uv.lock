@@ -2287,10 +2287,14 @@ dependencies = [
     { name = "pypdf" },
     { name = "python-multipart" },
     { name = "reportlab" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.optional-dependencies]
+train = [
     { name = "sentence-transformers" },
     { name = "torch", version = "2.16.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
     { name = "torch", version = "2.16.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
-    { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.dev-dependencies]
@@ -2318,10 +2322,11 @@ requires-dist = [
     { name = "pypdf", specifier = ">=7.4.2" },
     { name = "python-multipart", specifier = ">=0.0.37" },
     { name = "reportlab", specifier = ">=5.2.0" },
-    { name = "sentence-transformers", specifier = ">=6.3.0" },
-    { name = "torch", specifier = ">=2.6", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "sentence-transformers", marker = "extra == 'train'", specifier = ">=6.3.0" },
+    { name = "torch", marker = "extra == 'train'", specifier = ">=2.6", index = "https://download.pytorch.org/whl/cpu" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
+provides-extras = ["train"]
 
 [package.metadata.requires-dev]
 dev = [

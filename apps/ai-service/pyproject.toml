@@ -13,16 +13,23 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "psycopg-pool>=3.2",
     "numpy>=1.26",
-    "torch>=2.6",
     "pypdf>=7.4.2",
     "reportlab>=5.2.0",
-    "sentence-transformers>=6.3.0",
     "python-multipart>=0.0.37",
     "langgraph>=1.0",
     "langgraph-checkpoint-postgres>=3.0",
     "google-genai>=1.0",
     "openai>=1.0",
     "langgraph-checkpoint-sqlite>=3.0",
+]
+
+# Only training, export, and the legacy local MiniLM/reranker paths need these.
+# The hosted API uses Gemini embeddings and the NumPy risk model, so the
+# runtime image skips torch and sentence-transformers (saves ~400 MB RSS).
+[project.optional-dependencies]
+train = [
+    "torch>=2.6",
+    "sentence-transformers>=6.3.0",
 ]
 
 [dependency-groups]

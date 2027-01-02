@@ -36,7 +36,11 @@ jobs:
         with:
           enable-cache: true
           python-version: "3.12"
-      - run: uv sync --frozen
+      - run: uv sync --frozen --extra train
       - run: uv run ruff check .
       - run: uv run pytest -q
-      - run: uv run python ../../evals/run_eval.py --deterministic --offline-embedder --no-write
+      # Re-sync without the train extra to prove the runtime image does not need
+      # torch or sentence-transformers.
+      - run: uv sync --frozen --no-dev
+      - run: .venv/bin/python -c "import importlib.util, app.main; assert importlib.util.find_spec('torch') is None; assert importlib.util.find_spec('sentence_transformers') is None"
+      - run: .venv/bin/python ../../evals/run_eval.py --deterministic --offline-embedder --no-write
