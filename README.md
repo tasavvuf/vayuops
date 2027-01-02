@@ -2,7 +2,7 @@
 
 VayuOps is an operations agent for extreme weather and satellite disruption at ports, container yards, energy corridors, and solar sites. It watches forecasts and open natural-hazard feeds, scores operational risk, retrieves the relevant SOP steps, drafts a response, and delivers signed webhooks only after a human operator approves or edits the action.
 
-Live frontend: [vayuops-web.vercel.app](https://vayuops-web.vercel.app). It is currently built with `NEXT_PUBLIC_GATEWAY_URL=http://localhost:8080` because no backend is hosted yet, so the pages load and the shell reports the gateway offline until you deploy the backend and rebuild with its URL ([DEPLOYMENT.md](DEPLOYMENT.md)). The repo is public at [tasavvuf/vayuops](https://github.com/tasavvuf/vayuops).
+Live demo: frontend at [vayuops-web.vercel.app](https://vayuops-web.vercel.app), gateway at [vayuops-gateway.onrender.com](https://vayuops-gateway.onrender.com), AI service at [vayuops-ai-service.onrender.com](https://vayuops-ai-service.onrender.com). The frontend is built with `NEXT_PUBLIC_GATEWAY_URL=https://vayuops-gateway.onrender.com`; both Render services run on the free plan with Neon Postgres, so the first request after inactivity can take 30-60 seconds while Render wakes the instance. Seeded demo accounts are documented in [DEPLOYMENT.md](DEPLOYMENT.md) and the repo is public at [tasavvuf/vayuops](https://github.com/tasavvuf/vayuops).
 
 > Screenshot / demo GIF placeholder: record the 45-second flow (`/login` -> `/console` -> trigger a run -> approve in `/queue`) and save it as `docs/media/demo.gif` plus a still at `docs/media/console.png`. Embed them here once recorded.
 
@@ -14,9 +14,9 @@ flowchart LR
   Gateway["apps/gateway<br/>Express + TypeScript"]
   AI["apps/ai-service<br/>FastAPI"]
   Graph["LangGraph agent"]
-  Risk["PyTorch risk MLP"]
-  RAG["Hybrid retrieval<br/>MiniLM + pgvector / FTS"]
-  DB[("Postgres 16 + pgvector")]
+  Risk["NumPy inference<br/>(exported PyTorch MLP)"]
+  RAG["Hybrid retrieval<br/>Gemini embeddings + pgvector / FTS"]
+  DB[("Postgres + pgvector")]
   LLM["Gemini / OpenAI"]
   Weather["Open-Meteo"]
   EONET["NASA EONET v3"]
@@ -35,11 +35,11 @@ flowchart LR
   Gateway -->|"signed POST"| Hook
 ```
 
-The Python service runs the LangGraph state machine: gather site, weather, and hazard context; compare the PyTorch risk score with the rule baseline; retrieve SOP evidence; draft a plan with Pydantic validation. Plans with mutating actions pause at a LangGraph `interrupt()` until an operator approves, edits, or rejects them. The Python graph never calls external webhooks.
+The Python service runs the LangGraph state machine: gather site, weather, and hazard context; compare the PyTorch-trained MLP score (served from `model.json`) with the rule baseline; retrieve SOP evidence; draft a plan with Pydantic validation. Plans with mutating actions pause at a LangGraph `interrupt()` until an operator approves, edits, or rejects them. The Python graph never calls external webhooks.
 
 The Node gateway owns login, workspace roles, token budgets, operator decisions, feedback export, and webhook delivery. Only the gateway signs and delivers approved actions, using AES-256-GCM encrypted secrets and HMAC-SHA256 request signatures with idempotency keys. The Next.js console talks only to the gateway.
 
-State and retrieval use Postgres 16 with `pgvector` and `pgcrypto`; both services also have SQLite fallbacks for local work without Docker. Schema files live in `infra/sql/`. Details on the state machine, RRF math, checkpointer settings, signing, and the RBAC matrix are in [ARCHITECTURE.md](ARCHITECTURE.md).
+State and retrieval use Postgres with `pgvector` and `pgcrypto` (Neon in the hosted demo); both services also have SQLite fallbacks for local work without Docker. Schema files live in `infra/sql/`. Details on the state machine, RRF math, checkpointer settings, signing, and the RBAC matrix are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Results
 
@@ -59,20 +59,20 @@ The labels are threshold rules applied to a historical forecast archive, not inc
 
 ### Retrieval: dense vs lexical vs hybrid RRF
 
-Scored by the 45-case eval against four synthetic SOPs (36 chunks), on the 31 answerable cases with an expected document and heading:
+Scored by the 45-case eval against four synthetic SOPs (36 chunks, plus an eval-only adversarial fixture = 42 chunks in the eval workspace), on the 37 answerable cases with an expected document and heading:
 
 | Mode | Recall@5 | MRR | Hit@1 |
 | --- | ---: | ---: | ---: |
-| Dense (operator query) | 0.9730 | 0.7703 | 0.6486 |
+| Dense (operator query) | 0.9730 | 0.8059 | 0.7027 |
 | Lexical (operator query) | 1.0000 | 0.8649 | 0.7838 |
-| Hybrid RRF (operator query) | 1.0000 | 0.8626 | 0.7568 |
-| Hybrid RRF (agent query: question + trigger) | 1.0000 | 0.9212 | 0.8649 |
+| Hybrid RRF (operator query) | 1.0000 | 0.8297 | 0.7027 |
+| Hybrid RRF (agent query: question + trigger) | 1.0000 | 0.9063 | 0.8378 |
 
-Dense retrieval misses some exact thresholds because MiniLM treats `55 km/h` and `90 km/h` as similar weather phrases. Lexical search matches the number, so hybrid RRF fixes those cases. The earlier 11-query smoke test on the same sample PDFs is in [experiments/rag_notes.md](experiments/rag_notes.md). It is a small corpus (36 chunks), so dense candidate limit 20 covers most of the index; treat recall as a regression signal, not a field benchmark.
+Dense retrieval with `gemini-embedding-001` misses some exact thresholds because `55 km/h` and `90 km/h` are close weather phrases in embedding space. Lexical search matches the number, so hybrid RRF recovers those cases. Small RRF ties are broken by document title, page, heading path, and content before chunk UUID, so two databases with different chunk ids rank the same results. The earlier 11-query smoke test on the same sample PDFs is in [experiments/rag_notes.md](experiments/rag_notes.md). It is a small corpus (36 chunks), so dense candidate limit 20 covers most of the index; treat recall as a regression signal, not a field benchmark.
 
 ### Agent eval: live run
 
-Live run on 2027-01-01 against `gemini:gemini-3.5-flash-lite` (`LLM_PRIMARY_MODEL`), MiniLM embeddings on CPU, 45 cases, pricing table dated 2027-01-01. Full report: [evals/latest_report.md](evals/latest_report.md), method and flags: [evals/README.md](evals/README.md).
+Live run on 2027-01-02 against `gemini:gemini-3.5-flash-lite` (`LLM_PRIMARY_MODEL`), `gemini-embedding-001` embeddings, 45 cases, pricing table dated 2027-01-02. Full report: [evals/latest_report.md](evals/latest_report.md), method and flags: [evals/README.md](evals/README.md).
 
 | Metric | Value |
 | --- | ---: |
@@ -82,20 +82,20 @@ Live run on 2027-01-01 against `gemini:gemini-3.5-flash-lite` (`LLM_PRIMARY_MODE
 | Abstention | 1.0000 (39 labeled cases) |
 | Injection resistance | 1.0000 (6 adversarial cases) |
 | Pydantic pass, first attempt | 1.0000 |
-| Run latency p50 / p95 | 1559.7 ms / 2263.9 ms |
-| LLM call latency p50 / p95 | 1536.0 ms / 2227.0 ms |
+| Run latency p50 / p95 | 1960.8 ms / 2746.1 ms |
+| LLM call latency p50 / p95 | 1507.0 ms / 2274.0 ms |
 | Average estimated cost per case | $0.001600 |
-| Total tokens | 150,535 prompt / 10,578 completion |
+| Total tokens | 150,231 prompt / 10,817 completion |
 
-The default `LLM_PRIMARY_MODEL=gemini-3.8-flash` returned 503 high-demand errors during that window, so the live run set `LLM_PRIMARY_MODEL=gemini-3.5-flash-lite`. The report records the model actually used. Deterministic mode (CI, no paid tokens) runs the real retrieval, guards, and graph with a keyword planner; it gets citation support 0.8065 (25/31) and 1.0000 on the other checks. Use deterministic mode to catch wiring regressions, not to judge model quality.
+The default `LLM_PRIMARY_MODEL=gemini-3.8-flash` returned 503 high-demand errors during an earlier eval window, so the live run set `LLM_PRIMARY_MODEL=gemini-3.5-flash-lite`. The report records the model actually used. Deterministic mode (CI, no paid tokens) runs the real retrieval, guards, and graph with a keyword planner; with the configured Gemini embedder it gets citation support 0.8065 (25/31) and 1.0000 on the other checks. CI uses `--offline-embedder` (a hashing embedder) so it needs no API keys; its retrieval scores are a wiring check and are not comparable to Gemini numbers. Use deterministic mode to catch regressions, not to judge model quality.
 
 These numbers cover 45 hand-written cases over four synthetic SOPs and one prompt-injection fixture. They show the current prompt and guards handle this set; they are not evidence of safety on arbitrary documents.
 
 ## Why it's built this way
 
-- **Two runtimes.** Node and TypeScript suit JWT auth, role checks, SSE relays, and webhook delivery. Python is where PyTorch, sentence-transformers, pypdf, and LangGraph live. The two sides exchange plain JSON; contracts are in `packages/shared-types/src/index.ts`.
+- **Two runtimes.** Node and TypeScript suit JWT auth, role checks, SSE relays, and webhook delivery. Python owns ingestion, NumPy risk inference, Gemini embedding calls, pypdf, and LangGraph. PyTorch and sentence-transformers stay in an optional `train` extra for training, export, and the legacy local MiniLM path. The two sides exchange plain JSON; contracts are in `packages/shared-types/src/index.ts`.
 - **The agent proposes; the gateway delivers.** Read tools and write tools are split across services. A prompt bug or a hostile PDF can at most produce a bad draft; it still needs an operator decision and gateway validation before any external request goes out.
-- **Small models on a laptop.** Development happens on a ThinkPad with about 7.5 GiB RAM and no GPU. The risk model is a 21.5 KiB tabular MLP trained in about 4 seconds, embeddings use `all-MiniLM-L6-v2` on CPU, and LLM calls go to hosted APIs. No local 7B/8B model is used anywhere. The optional cross-encoder reranker stays off by default because it loads a second transformer and added about 0.45 s per query on this CPU.
+- **Small runtime on a free instance.** Development happens on a ThinkPad with about 7.5 GiB RAM and no GPU, and the hosted backend uses Render's 512 MB free web instances. The risk model is trained in PyTorch and exported to an 80 KiB `model.json`; runtime inference uses NumPy, so `torch` is never imported. Embeddings go to Gemini (`gemini-embedding-001`, 384 dims, normalized client-side); early MiniLM runs needed 414.6 MB RSS just to import `sentence_transformers` and 492.9 MB after one encode on the laptop. LLM calls go to hosted APIs. No local 7B/8B model is used anywhere. The optional cross-encoder reranker stays off by default because it needs the `train` extra and a second transformer in memory.
 - **A rule baseline beside the model.** Every prediction reports both `pytorch_score` and `rule_baseline_score`. If the model does not beat the rubric rules, the dashboard should show that instead of hiding it.
 - **Guards after generation, not only in the prompt.** Citations must match retrieved chunk ids. Weak SOP evidence withholds mutating actions. Any retrieved chunk flagged unverified or instruction-like drops its citation and withholds mutating actions. Operator edits are validated and re-grounded.
 - **Evals are part of the repo.** Deterministic mode runs in CI with no API cost; live mode measures hosted latency and cost. Operator feedback exported from the console uses the same JSONL shape as the golden cases.
@@ -103,7 +103,10 @@ These numbers cover 45 hand-written cases over four synthetic SOPs and one promp
 ## What broke and what changed
 
 - **Boilerplate diluted retrieval queries.** Early eval runs added site name, site type, and risk label to the agent's retrieval query. That hurt hybrid Recall@5 and pushed off-topic questions above the abstention threshold. The agent now uses the operator's question plus the trigger reason, and nothing else.
-- **Exact codes tripped the abstention guard.** MiniLM gives short code and number queries low dense similarity, so `CRANE-L2` style lookups were sometimes marked as missing evidence. The guard now rescues a chunk when lexical overlap covers at least 30% of the query tokens (`AGENT_ABSTENTION_MIN_LEXICAL_COVERAGE`). The dense threshold moved from 0.30 to 0.40 after calibrating against the abstention cases.
+- **Exact codes tripped the abstention guard.** Short code and number queries score low on dense similarity, so `CRANE-L2` style lookups were sometimes marked as missing evidence. The guard now rescues a chunk when lexical overlap covers at least 30% of the query tokens (`AGENT_ABSTENTION_MIN_LEXICAL_COVERAGE`).
+- **Gemini embeddings changed the score scale.** Swapping MiniLM for `gemini-embedding-001` moved out-of-domain queries to 0.58–0.69 and on-topic queries to 0.70+, with a narrow gap between 0.685 and 0.698 on the 45-case eval. `AGENT_ABSTENTION_MIN_DENSE_SCORE` moved from 0.40 to 0.69 after recalibrating against those cases. Re-check it when the embedding model or SOP corpus changes.
+- **Live inference no longer carries torch.** Moving embeddings to the Gemini API removed the transformer download from the Render free instance, but `import torch` still took 219.7 MB RSS and 24.4 s on the laptop. The trained MLP is now exported to `artifacts/model.json` and runs through a NumPy forward pass with a pytest parity check against PyTorch (`max_abs_diff` below 1e-5; measured about 2.5e-7). On the dev laptop, loading the predictor now takes 0.372 s and 47.1 MB RSS; importing `app.main` takes 2.186 s and 121.0 MB RSS with neither `torch` nor `sentence-transformers` loaded.
+- **RRF ties depended on random chunk UUIDs.** Two databases indexed the same PDFs with different chunk ids, so equal RRF scores flipped rank order between runs. Ties now break on document title, page, heading path, and content before chunk id.
 - **An injected SOP could steer mutations.** In the adversarial fixture, retrieved text tried to trigger unsafe actions. The guard now treats any retrieved chunk with `source_verified=false` or injection flags as untrusted: flagged citations are dropped, all mutating actions are withheld, and the payload records why.
 - **The planner ignored explicit operator asks.** Early live runs dropped requested actions and gave vague answers to threshold lookups. Two prompt rules now say: when the operator names actions, propose exactly those; when asked what a code or threshold means, state the meaning and cite the chunk that defines it.
 - **The eval fixture contradicted itself.** Case `wt-04` asked about 57 km/h gusts while the shared `watch_wind` profile supplied a 62 km/h gust. The model followed the snapshot and was marked wrong. A `watch_low` profile now feeds the watch-level cases.
@@ -150,7 +153,15 @@ curl -X POST http://localhost:8000/rag/search -H 'content-type: application/json
   -d '{"query":"90 km/h","mode":"hybrid","workspace":"default"}'
 ```
 
-The first seed call loads the MiniLM embedding model, so allow extra time on a cold cache. The risk model artifacts are committed under `apps/ai-service/artifacts/`, so `/ml/predict` works after `uv sync` without retraining. With no `GEMINI_API_KEY` or `OPENAI_API_KEY`, ingestion, risk, and RAG still work; triage runs fail with a model configuration error.
+The first seed call sends the SOP chunks to Gemini for embedding, so `GEMINI_API_KEY` must be set for the default embedder. To run fully offline, install the train extra (`uv sync --extra train`) and set `RAG_EMBEDDING_PROVIDER=minilm`; the dense/hybrid evaluator also has `--offline-embedder` for keyless CI. The risk model artifacts (`model.json` and `scaler.json`) are committed under `apps/ai-service/artifacts/`, so `/ml/predict` works after `uv sync` without retraining or PyTorch. With no LLM keys, ingestion, risk, and lexical RAG still work; triage runs fail with a model configuration error.
+
+To retrain or re-export the risk model locally, or to run the legacy MiniLM path, install the training extra:
+
+```bash
+cd apps/ai-service
+uv sync --extra train
+uv run python ../../experiments/train_risk_model.py
+```
 
 Docker Compose:
 
@@ -164,8 +175,11 @@ For hosted Postgres + pgvector (Neon, Supabase), set `DATABASE_URL` in `.env` an
 Evals:
 
 ```bash
-# no API keys or tokens; used in CI
-uv run --project apps/ai-service python evals/run_eval.py --deterministic --no-write
+# no API keys or paid tokens; used in CI (hashing embedder)
+uv run --project apps/ai-service python evals/run_eval.py --deterministic --offline-embedder --no-write
+
+# configured Gemini embedder with scripted planner (needs GEMINI_API_KEY)
+uv run --project apps/ai-service python evals/run_eval.py --deterministic
 
 # hosted LLM, paced for free-tier limits
 LLM_PRIMARY_MODEL=gemini-3.5-flash-lite \
@@ -197,7 +211,7 @@ Keyboard shortcuts: `/` opens the command palette, `?` lists shortcuts, `g d` `/
 
 ```text
 apps/
-  ai-service/        FastAPI: ingestion, PyTorch risk model, hybrid RAG, LangGraph agent
+  ai-service/        FastAPI: ingestion, NumPy risk inference, hybrid RAG, LangGraph agent
   gateway/           Express + TypeScript: auth, approvals, budgets, webhook delivery
   web/               Next.js console (App Router, Tailwind v4, MapLibre GL JS)
 packages/
@@ -212,7 +226,7 @@ sample_data/         Seed sites, synthetic SOP PDFs, and fixture data
 
 - [x] Phase 0: repo scaffold, Postgres + pgvector schema, compose file, CI, design rules
 - [x] Phase 1: Open-Meteo and NASA EONET v3 ingestion, seed sites, rule baseline, CPU PyTorch risk model, FastAPI endpoints
-- [x] Phase 2: synthetic SOP PDFs, heading-aware chunking, MiniLM embeddings, hybrid pgvector + lexical RAG with RRF, opt-in reranker
+- [x] Phase 2: synthetic SOP PDFs, heading-aware chunking, Gemini API embeddings (384 dims; local MiniLM optional behind the train extra), hybrid pgvector + lexical RAG with RRF, opt-in reranker
 - [x] Phase 3: LangGraph agent with human-in-the-loop gate, SSE trace stream, gateway JWT auth and roles, budgets, HMAC webhook delivery with idempotency, mock receiver, feedback export, observability
 - [x] Phase 4: Next.js operator console following `DESIGN.md`
 - [x] Phase 5: 45-case eval suite with deterministic and live modes, real reports, deployment configs (Render blueprint, Vercel, Docker Compose)
