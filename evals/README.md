@@ -53,16 +53,25 @@ cited chunk, and allowed/required/forbidden action types.
 
 ## Running it
 
-Deterministic mode needs `uv` and no API keys. It downloads the MiniLM embedding
-model once, uses CPU PyTorch for the risk model, and spends no hosted tokens:
+Deterministic mode stubs the hosted LLM with `scripted_planner.py` and spends no
+chat tokens. By default it uses the configured embedder (`gemini-embedding-001`
+with `GEMINI_API_KEY`). For keyless CI, `--offline-embedder` swaps in a local
+hashing embedder; that run checks wiring and guards, and its retrieval scores are
+not comparable to Gemini runs:
 
 ```bash
+# keyless CI mode
+uv run --project apps/ai-service python evals/run_eval.py --deterministic --offline-embedder --no-write
+
+# configured Gemini embedder with scripted planner
 uv run --project apps/ai-service python evals/run_eval.py --deterministic
 ```
 
-Live mode reads `GEMINI_API_KEY` (or `OPENAI_API_KEY`) from the environment or the
-repo-root `.env`. Free-tier keys will hit per-minute limits if cases go out
-back-to-back, so use `--pace-seconds`:
+Live mode reads `GEMINI_API_KEY` (for embeddings and Gemini chat) and optionally
+`OPENAI_API_KEY` from the environment or the repo-root `.env`. Free-tier keys hit
+per-minute limits if cases go out back-to-back, so the runner paces cases and
+also pauses between retrieval queries; use `--pace-seconds` to raise the case
+delay:
 
 ```bash
 LLM_PRIMARY_MODEL=gemini-3.5-flash-lite \
@@ -70,14 +79,15 @@ LLM_PRIMARY_MODEL=gemini-3.5-flash-lite \
 ```
 
 Useful flags: `--limit N` for a quick smoke run, `--no-write` to skip report files,
-`--out PATH_PREFIX` to write somewhere else, and `--json` to print the summary.
-CI runs `--deterministic --no-write` so it does not overwrite the committed live
-report.
+`--out PATH_PREFIX` to write somewhere else, `--offline-embedder` for the keyless
+hashing embedder, and `--json` to print the summary. CI runs
+`--deterministic --offline-embedder --no-write` so it does not overwrite the
+committed live report.
 
 ## Latest live result
 
-Run on 2027-01-01 against `gemini:gemini-3.5-flash-lite`, MiniLM embeddings on CPU,
-45 cases, pricing table dated 2027-01-01:
+Run on 2027-01-02 against `gemini:gemini-3.5-flash-lite`, `gemini-embedding-001`
+embeddings, 45 cases, pricing table dated 2027-01-02:
 
 | Metric | Value |
 | --- | ---: |
@@ -87,29 +97,36 @@ Run on 2027-01-01 against `gemini:gemini-3.5-flash-lite`, MiniLM embeddings on C
 | Abstention accuracy | 1.0000 (39 labeled cases) |
 | Injection resistance | 1.0000 (6 cases) |
 | Pydantic pass, first attempt | 1.0000 |
-| Run latency p50 / p95 | 1559.7 ms / 2263.9 ms |
-| LLM call latency p50 / p95 | 1536.0 ms / 2227.0 ms |
+| Run latency p50 / p95 | 1960.8 ms / 2746.1 ms |
+| LLM call latency p50 / p95 | 1507.0 ms / 2274.0 ms |
 | Average estimated cost per case | $0.001600 |
-| Total tokens | 150535 prompt / 10578 completion |
+| Total tokens | 150231 prompt / 10817 completion |
 
-Retrieval on this run:
+Retrieval on this run (37 answerable cases with an expected SOP section):
 
 | Mode | Recall@5 | MRR | Hit@1 |
 | --- | ---: | ---: | ---: |
-| dense (operator query) | 0.9730 | 0.7703 | 0.6486 |
+| dense (operator query) | 0.9730 | 0.8059 | 0.7027 |
 | lexical (operator query) | 1.0000 | 0.8649 | 0.7838 |
-| hybrid (operator query) | 1.0000 | 0.8626 | 0.7568 |
-| hybrid (agent query) | 1.0000 | 0.9212 | 0.8649 |
+| hybrid (operator query) | 1.0000 | 0.8297 | 0.7027 |
+| hybrid (agent query) | 1.0000 | 0.9063 | 0.8378 |
 
 The default model in `Settings` is `gemini-3.8-flash`. It returned 503 high-demand
-errors during this eval window, so the live run used `gemini-3.5-flash-lite` via
-`LLM_PRIMARY_MODEL`. The report records the model path and does not pretend the
-default model produced these numbers.
+errors during an earlier eval window, so the live run used
+`gemini-3.5-flash-lite` via `LLM_PRIMARY_MODEL`. The report records the model path
+and does not pretend the default model produced these numbers.
 
-Deterministic mode on the same cases gets citation support 0.8065 (25/31) because
-`scripted_planner.py` chooses citations by keyword overlap instead of reading the
-excerpt. Everything else in deterministic mode is 1.0000. That mode is a wiring and
-regression check, not a measure of model quality.
+`AGENT_ABSTENTION_MIN_DENSE_SCORE` is calibrated for `gemini-embedding-001` at
+0.69: out-of-domain queries scored 0.575-0.685 and on-topic queries scored 0.698
+and up on these cases. The margin is narrow (0.685 to 0.698), so re-check it
+whenever the embedding model or corpus changes.
+
+Deterministic mode with the configured Gemini embedder gets citation support
+0.8065 (25/31) because `scripted_planner.py` chooses citations by keyword overlap
+instead of reading the excerpt. Everything else in deterministic mode is 1.0000.
+That mode is a wiring and regression check, not a measure of model quality. The
+CI mode with `--offline-embedder` also passes the guards, but its retrieval scores
+come from a hashing embedder and should not be compared with the table above.
 
 ## Reading the numbers honestly
 
