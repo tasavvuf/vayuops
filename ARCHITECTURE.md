@@ -10,8 +10,8 @@ flowchart LR
   Gateway["apps/gateway<br/>Express + TypeScript"]
   AI["apps/ai-service<br/>FastAPI"]
   Graph["LangGraph agent"]
-  Risk["PyTorch risk MLP"]
-  RAG["Hybrid retrieval<br/>MiniLM + pgvector / FTS"]
+  Risk["NumPy inference<br/>(exported PyTorch MLP)"]
+  RAG["Hybrid retrieval<br/>Gemini embeddings + pgvector / FTS"]
   DB[("Postgres 16 + pgvector")]
   LLM["Gemini / OpenAI"]
   Weather["Open-Meteo"]
@@ -57,10 +57,10 @@ flowchart TD
   Final --> End((END))
 ```
 
-- `gather_context` loads site metadata, stored weather snapshots, and nearby hazard events. `score_risk` compares the PyTorch score with the rule baseline. `retrieve_sops` runs hybrid retrieval for the workspace. `draft_action_plan` asks the LLM for an `ActionPlanDraft` with severity, summary, actions, citation chunk ids, and uncertainty notes, validating through Pydantic with one repair retry.
+- `gather_context` loads site metadata, stored weather snapshots, and nearby hazard events. `score_risk` compares the PyTorch-trained MLP score (served from the NumPy export `model.json`) with the rule baseline. `retrieve_sops` runs hybrid retrieval for the workspace. `draft_action_plan` asks the LLM for an `ActionPlanDraft` with severity, summary, actions, citation chunk ids, and uncertainty notes, validating through Pydantic with one repair retry.
 - Guards run after the draft is parsed:
   - Citations are kept only when their `chunk_id` exists in the retrieved candidates.
-  - If the workspace has no SOP evidence, or if the best dense score is under `AGENT_ABSTENTION_MIN_DENSE_SCORE` (0.40) and the best lexical hit covers less than `AGENT_ABSTENTION_MIN_LEXICAL_COVERAGE` (0.30) of query tokens, the run marks `insufficient_sop_evidence`, drops all citations, and withholds mutating actions. Read-only actions such as `notify` or `log` stay.
+  - If the workspace has no SOP evidence, or if the best dense score is under `AGENT_ABSTENTION_MIN_DENSE_SCORE` (0.69 for `gemini-embedding-001`, recalibrated from 0.40 under MiniLM) and the best lexical hit covers less than `AGENT_ABSTENTION_MIN_LEXICAL_COVERAGE` (0.30) of query tokens, the run marks `insufficient_sop_evidence`, drops all citations, and withholds mutating actions. Read-only actions such as `notify` or `log` stay.
   - If any retrieved chunk has `source_verified=false` or injection flags, citations pointing at those chunks are dropped and all mutating actions are withheld. The final payload records `withheld_mutating_actions` and the guard reason in the trace.
 - `route_after_draft` sends the run to `human_approval_gate` when `requires_human_approval` is true. That is any plan with a `mutating` action, or any workspace policy that forces review. Read-only plans skip the gate and finish as `auto_completed`.
 - `human_approval_gate` is a dynamic `interrupt()`. On resume, the node re-runs from the top with the resume payload; it validates the decision (`approve`, `edit`, `reject`), re-validates an edited payload, re-filters citations, and returns state updates. It does not perform side effects.
@@ -81,7 +81,7 @@ The graph state keys are defined in `AgentGraphState` in `apps/ai-service/app/ag
 
 ## Hybrid retrieval and RRF
 
-SOP PDFs are parsed page by page, split along numbered headings, and chunked into overlapping whitespace-token windows (default 450 tokens, 60 overlap). Chunks are stored with heading path, page number, chunk index, and a SHA-256 document checksum scoped to the workspace. `all-MiniLM-L6-v2` produces 384-dim embeddings on CPU.
+SOP PDFs are parsed page by page, split along numbered headings, and chunked into overlapping whitespace-token windows (default 450 tokens, 60 overlap). Chunks are stored with heading path, page number, chunk index, and a SHA-256 document checksum scoped to the workspace. `gemini-embedding-001` produces 384-dim embeddings through the Gemini API by default (`RETRIEVAL_DOCUMENT` for chunks, `RETRIEVAL_QUERY` for search), normalized in the client before storage or query. The legacy local `all-MiniLM-L6-v2` backend remains selectable with `RAG_EMBEDDING_PROVIDER=minilm` and the optional `train` extra. Keeping transformers out of the runtime avoids loading hundreds of MB into the 512 MB Render free instance.
 
 Two candidate lists are fetched per query:
 
@@ -101,7 +101,7 @@ Two consequences worth remembering:
 - RRF compares positions, not raw scores. A retriever that returns a single weak match gets the same top weight as a retriever with many strong matches. That is why `experiments/rag_notes.md` records a scope paragraph outranking a better dense hit on one query.
 - Fused scores are small (roughly 0.016 for one list, 0.033 for the top of both lists at `k=60`). They are ranking scores, not confidence percentages, and the UI does not display them as such.
 
-The opt-in cross-encoder reranker (`use_reranker: true`) runs over the fused pool before trimming to `limit`. It is off by default because it loads a second transformer and took roughly 0.45 s per warm query on the dev CPU. Requesting it without a configured reranker returns 503 instead of silently skipping the step.
+The opt-in cross-encoder reranker (`use_reranker: true`) runs over the fused pool before trimming to `limit`. It requires the `train` extra, is off by default because it loads a second transformer and took roughly 0.45 s per warm query on the dev CPU. Requesting it without a configured reranker returns 503 instead of silently skipping the step.
 
 The agent query differs from the raw operator query. When the operator supplied a question, `build_rag_query` uses that question plus the trigger reason and leaves out site names, site type, and risk labels; the eval run showed that boilerplate diluted both dense and lexical matches. Without an operator question it builds a short query from the site name, type, hazards, and rule baseline. The live eval reports retrieval quality for both the operator query and the agent-built query.
 
@@ -183,7 +183,7 @@ Auth middleware reloads the user row on every request, so a role change or delet
 - `monitored_sites` with coordinates, risk thresholds JSONB, webhook URL, encrypted secret
 - `hazard_events` with unique `(source, external_id)`
 - `weather_snapshots` (hourly weather rows per site)
-- `risk_predictions` storing PyTorch score, rule baseline score, features, and model version
+- `risk_predictions` storing the PyTorch-trained MLP score, rule baseline score, features, and model version
 - `sop_documents` and `sop_chunks` with `embedding vector(384)`, HNSW cosine index, generated `tsvector` GIN index, heading path, page number, chunk index
 - `agent_runs` with thread id, status, model, token counts, cost, latency, proposed actions, citations, trace events
 - `webhook_deliveries` with unique idempotency key, signature, attempts, response code
