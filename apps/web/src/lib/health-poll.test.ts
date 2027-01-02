@@ -15,6 +15,6 @@ describe("health polling", () => {
   });
 
   it("allows enough time for a free-tier instance to wake up", () => {
-    expect(HEALTH_TIMEOUT_MS).toBeGreaterThanOrEqual(10_000);
+    expect(HEALTH_TIMEOUT_MS).toBeGreaterThanOrEqual(30_000);
   });
 });

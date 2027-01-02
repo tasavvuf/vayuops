@@ -13,6 +13,7 @@ import Magnet from "@/components/Magnet";
 import MagnetLines from "@/components/MagnetLines";
 import SpotlightCard from "@/components/SpotlightCard";
 import TrueFocus from "@/components/TrueFocus";
+import { useGatewayHealth } from "@/hooks/use-gateway-health";
 import { useInViewMount } from "@/hooks/use-in-view-mount";
 import { usePrefersReducedMotion } from "@/hooks/use-media-query";
 import { useNowSeconds } from "@/hooks/use-now";
@@ -24,7 +25,6 @@ import { getToken } from "@/lib/api";
 interface LiveStrip {
   sitesCount: number | null;
   hazardsCount: number | null;
-  status: "online" | "offline" | "idle";
 }
 
 const MLP_ROW = RISK_EVAL_REPORT.rows[0];
@@ -53,10 +53,10 @@ export function ShowcaseView() {
   const mountSignalField = !reduceMotion && !heroInView && signalInView;
 
   const [mounted, setMounted] = useState(false);
+  const gatewayHealth = useGatewayHealth(true);
   const [strip, setStrip] = useState<LiveStrip>({
     sitesCount: null,
     hazardsCount: null,
-    status: "idle",
   });
 
   // Preserve old deep links (`/?site=<id>`) by forwarding to `/console?site=<id>`.
@@ -72,33 +72,20 @@ export function ShowcaseView() {
   }, []);
 
   useEffect(() => {
+    if (!mounted || gatewayHealth.status !== "online" || !getToken()) return;
     const controller = new AbortController();
-    gateway
-      .health(controller.signal)
-      .then(async () => {
-        if (controller.signal.aborted) return;
-        if (!getToken()) {
-          setStrip({ sitesCount: 6, hazardsCount: null, status: "online" });
-          return;
-        }
-        const [sitesRes, hazardsRes] = await Promise.allSettled([
-          gateway.listSites(controller.signal),
-          gateway.listHazards({ limit: 200 }, controller.signal),
-        ]);
-        if (controller.signal.aborted) return;
-        setStrip({
-          sitesCount: sitesRes.status === "fulfilled" ? sitesRes.value.length : null,
-          hazardsCount: hazardsRes.status === "fulfilled" ? hazardsRes.value.length : null,
-          status: "online",
-        });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) {
-          setStrip({ sitesCount: null, hazardsCount: null, status: "offline" });
-        }
+    Promise.allSettled([
+      gateway.listSites(controller.signal),
+      gateway.listHazards({ limit: 200 }, controller.signal),
+    ]).then(([sitesRes, hazardsRes]) => {
+      if (controller.signal.aborted) return;
+      setStrip({
+        sitesCount: sitesRes.status === "fulfilled" ? sitesRes.value.length : null,
+        hazardsCount: hazardsRes.status === "fulfilled" ? hazardsRes.value.length : null,
       });
+    });
     return () => controller.abort();
-  }, []);
+  }, [mounted, gatewayHealth.status]);
 
   return (
     <div className="min-h-dvh bg-canvas text-ink">
@@ -260,18 +247,18 @@ export function ShowcaseView() {
               <span className="flex items-center gap-2 text-ink-muted">
                 <span
                   className={`size-1.5 rounded-full ${
-                    strip.status === "online"
+                    gatewayHealth.status === "online"
                       ? "bg-nominal"
-                      : strip.status === "offline"
-                        ? "bg-critical"
+                      : gatewayHealth.status === "offline"
+                        ? "bg-warning"
                         : "bg-ink-faint"
                   }`}
                   aria-hidden="true"
                 />
-                {strip.status === "online"
+                {gatewayHealth.status === "online"
                   ? "Gateway reachable"
-                  : strip.status === "offline"
-                    ? "Gateway offline"
+                  : gatewayHealth.status === "offline"
+                    ? "Gateway waking, retrying"
                     : "Checking gateway"}
               </span>
               <span className="font-mono-data text-ink-muted tabular-nums">

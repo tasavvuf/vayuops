@@ -1,5 +1,5 @@
 /** Health polling constants tuned for Render free-tier cold starts. */
-export const HEALTH_TIMEOUT_MS = 15_000;
+export const HEALTH_TIMEOUT_MS = 30_000;
 export const HEALTH_ONLINE_INTERVAL_MS = 30_000;
 export const HEALTH_OFFLINE_RETRY_MS = 5_000;
 
