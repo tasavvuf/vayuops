@@ -34,7 +34,7 @@ services:
       - key: RAG_EMBEDDING_CACHE_DIR
         value: /app/data/huggingface
       - key: AGENT_ABSTENTION_MIN_DENSE_SCORE
-        value: "0.40"
+        value: "0.69"
       - key: AGENT_ABSTENTION_MIN_LEXICAL_COVERAGE
         value: "0.30"
       - key: LANGGRAPH_STRICT_MSGPACK

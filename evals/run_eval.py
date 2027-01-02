@@ -50,6 +50,10 @@ if str(AI_SERVICE_DIR) not in sys.path:
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
+from offline_embedder import HashingEmbedder  # noqa: E402
+from scripted_planner import ScriptedPlannerAdapter  # noqa: E402
+
 from app.agent.graph import AgentDeps, build_graph, initial_state  # noqa: E402
 from app.agent.schemas import AgentRunRequest  # noqa: E402
 from app.agent.tracing import TraceEmitter  # noqa: E402
@@ -59,9 +63,6 @@ from app.ml.predictor import RiskPredictor  # noqa: E402
 from app.rag.embeddings import Embedder, get_embedder  # noqa: E402
 from app.rag.service import RagService  # noqa: E402
 from app.store import SQLiteStore  # noqa: E402
-from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
-from offline_embedder import HashingEmbedder  # noqa: E402
-from scripted_planner import ScriptedPlannerAdapter  # noqa: E402
 
 EVAL_DIR = Path(__file__).resolve().parent
 CASES_PATH = EVAL_DIR / "golden_cases.jsonl"
@@ -631,8 +632,13 @@ def _write_markdown(path: Path, report: Mapping[str, Any]) -> None:
     failed_checks = [
         item for item in report["cases"] if item["status"] == "ok" and _failed_check_names(item)
     ]
+    retrieval_errors = [
+        (mode, error)
+        for mode in ("dense", "lexical", "hybrid")
+        for error in report["retrieval"].get(mode, {}).get("errors", [])
+    ]
     lines.extend(["", "## Failures and failed checks", ""])
-    if not failures and not failed_checks:
+    if not failures and not failed_checks and not retrieval_errors:
         lines.append("No failed runs or failed checks on this run.")
     else:
         for item in failures:
@@ -640,6 +646,10 @@ def _write_markdown(path: Path, report: Mapping[str, Any]) -> None:
         for item in failed_checks:
             lines.append(
                 f"- `{item['id']}` ({item['category']}): {', '.join(_failed_check_names(item))}"
+            )
+        for mode, error in retrieval_errors:
+            lines.append(
+                f"- retrieval `{mode}` `{error['case_id']}` failed: {error['error']}"
             )
     self_check = report.get("self_check")
     if self_check:
@@ -834,16 +844,26 @@ async def run_case(
 async def evaluate_retrieval_modes(
     rag: RagService,
     cases: Sequence[Mapping[str, Any]],
+    *,
+    pace_seconds: float = 0.0,
 ) -> dict[str, dict[str, Any]]:
     modes = ("dense", "lexical", "hybrid")
     aggregates: dict[str, dict[str, Any]] = {}
     per_mode_scores: dict[str, list[dict[str, float]]] = {mode: [] for mode in modes}
+    per_mode_errors: dict[str, list[dict[str, str]]] = {mode: [] for mode in modes}
+    expected_cases = 0
     for case in cases:
         expected = list(case.get("expected_evidence") or [])
         if not expected:
             continue
+        expected_cases += 1
         workspace = case.get("workspace", "eval")
         for mode in modes:
+            # Dense and hybrid share the same query embedding via the embedder
+            # cache, so pausing once per case is enough to stay under the
+            # hosting provider's per-minute embedding request limit.
+            if mode == "lexical" and pace_seconds > 0:
+                await asyncio.sleep(pace_seconds)
             try:
                 response = rag.search(
                     workspace_slug=workspace,
@@ -851,15 +871,26 @@ async def evaluate_retrieval_modes(
                     mode=mode,  # type: ignore[arg-type]
                     limit=RETRIEVAL_LIMIT,
                 )
-            except Exception:
+            except Exception as exc:
+                per_mode_errors[mode].append(
+                    {"case_id": str(case.get("id")), "error": f"{type(exc).__name__}: {exc}"}
+                )
                 continue
             scores = score_retrieval(response.get("citations") or [], expected)
             if scores is not None:
                 per_mode_scores[mode].append(scores)
+            else:
+                per_mode_errors[mode].append(
+                    {"case_id": str(case.get("id")), "error": "no scored hits returned"}
+                )
     for mode in modes:
         rows = per_mode_scores[mode]
+        errors = per_mode_errors[mode]
         aggregates[mode] = {
             "evaluated": len(rows),
+            "expected": expected_cases,
+            "failed": len(errors),
+            "errors": errors,
             "recall_at_5": _mean([row["recall_at_5"] for row in rows]),
             "mrr": _mean([row["mrr"] for row in rows]),
             "hit_at_1": _mean([row["hit_at_1"] for row in rows]),
@@ -1012,6 +1043,14 @@ def build_report(
             "This run used the eval-only hashing embedder for a keyless check; dense scores "
             "do not reflect Gemini embeddings."
         )
+    retrieval_failures = sum(
+        int(mode_row.get("failed", 0)) for mode_row in retrieval_modes.values()
+    )
+    if retrieval_failures:
+        notes.append(
+            f"Retrieval comparison had {retrieval_failures} failed search(es); those rows are "
+            "excluded from the retrieval averages and listed in the failures section."
+        )
     if any(item["status"] != "ok" for item in results):
         notes.append(
             "Some runs failed; failed cases are excluded from accuracy denominators and counted "
@@ -1136,7 +1175,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     pace_seconds=max(0.0, args.pace_seconds),
                 )
             )
-            retrieval_modes = asyncio.run(evaluate_retrieval_modes(rag, cases))
+            retrieval_modes = asyncio.run(
+                evaluate_retrieval_modes(
+                    rag,
+                    cases,
+                    pace_seconds=(
+                        max(0.5, min(1.0, args.pace_seconds)) if mode == "live" else 0.5
+                    ),
+                )
+            )
         finally:
             store.close()
 
