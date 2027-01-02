@@ -220,7 +220,8 @@
 .maplibregl-ctrl-attrib {
   background: color-mix(in srgb, var(--canvas) 88%, transparent) !important;
   color: var(--ink-muted) !important;
-  font-size: 11px !important;
+  font-size: 10px !important;
+  line-height: 1.35 !important;
   border-radius: 2px 0 0 0 !important;
 }
 
@@ -230,6 +231,20 @@
 
 .maplibregl-ctrl-attrib-button {
   background-color: var(--surface) !important;
+  filter: invert(0.82) !important;
+}
+
+.maplibregl-ctrl-scale {
+  background: color-mix(in srgb, var(--surface) 90%, transparent) !important;
+  border: 1px solid var(--hairline-strong) !important;
+  border-top: 0 !important;
+  border-radius: 0 0 2px 2px !important;
+  color: var(--ink-muted) !important;
+  font-family: var(--font-ibm-plex-mono), ui-monospace, SFMono-Regular, monospace !important;
+  font-size: 10px !important;
+  line-height: 1 !important;
+  padding: 2px 4px 3px !important;
+  box-shadow: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
