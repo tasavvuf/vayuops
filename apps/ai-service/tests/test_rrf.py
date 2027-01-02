@@ -49,9 +49,30 @@ def test_missing_from_one_list_adds_nothing_and_ties_are_deterministic() -> None
     assert tied[0].dense_rank == 1 and tied[0].lexical_rank is None
     assert tied[1].lexical_rank == 1 and tied[1].dense_rank is None
 
-    # Reversing input list names keeps chunk_id as the final tie-break.
+    # Reversing input list names keeps the content tie-break stable.
     tied_again = reciprocal_rank_fusion([_hit("lex-b")], [_hit("dense-a")], k=60)
     assert _ids(tied_again) == ["dense-a", "lex-b"]
+
+    # Different random chunk UUIDs on another database must not flip RRF ties.
+    canonical = {
+        "chunk_id": "zzz-last-by-uuid",
+        "document_title": "Port High Wind Operations SOP",
+        "page_num": 2,
+        "heading_path": "2. Warning levels > 2.2 CRANE-L2",
+        "content": "CRANE-L2 suspends crane work at 60 km/h.",
+    }
+    other = {
+        "chunk_id": "aaa-first-by-uuid",
+        "document_title": "Port High Wind Operations SOP",
+        "page_num": 2,
+        "heading_path": "2. Warning levels > 2.3 CRANE-L3",
+        "content": "CRANE-L3 closes the berth at 90 km/h.",
+    }
+    reordered = reciprocal_rank_fusion([other], [canonical], k=60)
+    assert [item.hit["heading_path"] for item in reordered] == [
+        "2. Warning levels > 2.2 CRANE-L2",
+        "2. Warning levels > 2.3 CRANE-L3",
+    ]
 
     # A chunk in both lists wins a tie against two single-list chunks because
     # its score is the sum of both contributions.

@@ -48,7 +48,9 @@ def reciprocal_rank_fusion(
     1. higher fused score;
     2. presence in both lists before a single list;
     3. better (lower) best rank;
-    4. chunk id, so equal inputs always produce the same order.
+    4. document title, page, heading path, and content, so equal inputs on two
+       databases with different random chunk UUIDs produce the same order;
+    5. chunk id as the last resort.
     """
 
     if k < 1:
@@ -105,11 +107,22 @@ def reciprocal_rank_fusion(
             )
         )
 
-    def _sort_key(item: FusedRank) -> tuple[float, int, int, str]:
+    def _location(item: FusedRank) -> tuple[str, str, str, str]:
+        hit = item.hit
+        page = hit.get("page_num")
+        page_key = f"{int(page):010d}" if isinstance(page, int) else ""
+        return (
+            str(hit.get("document_title") or ""),
+            page_key,
+            str(hit.get("heading_path") or ""),
+            str(hit.get("content") or ""),
+        )
+
+    def _sort_key(item: FusedRank) -> tuple[float, int, int, tuple[str, str, str, str], str]:
         ranks = [rank for rank in (item.dense_rank, item.lexical_rank) if rank is not None]
         coverage = len(ranks)
-        # Negate values that sort descending; chunk_id sorts ascending.
-        return (-item.rrf_score, -coverage, min(ranks), item.chunk_id)
+        # Negate values that sort descending; text fields and chunk_id sort ascending.
+        return (-item.rrf_score, -coverage, min(ranks), _location(item), item.chunk_id)
 
     fused.sort(key=_sort_key)
     if limit is not None:
