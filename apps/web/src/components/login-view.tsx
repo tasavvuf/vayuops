@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCssColors } from "@/hooks/use-css-colors";
 import { errorMessage, gatewayBaseUrl } from "@/lib/api";
+import { demoPassword } from "@/lib/demo";
 import { fieldErrors, loginSchema } from "@/lib/schemas";
 import { cn } from "@/lib/utils";
 import { useAuth } from "./auth-provider";
@@ -55,30 +56,41 @@ export function LoginView() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [quickRole, setQuickRole] = useState<string | null>(null);
+  const sharedDemoPassword = demoPassword();
 
   useEffect(() => {
     if (status === "authenticated") router.replace(safeNextPath());
   }, [router, status]);
 
-  async function onSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function attemptLogin(nextEmail: string, nextPassword: string, quick: string | null = null) {
     if (submitting) return;
-    const parsed = loginSchema.safeParse({ email, password });
+    const parsed = loginSchema.safeParse({ email: nextEmail, password: nextPassword });
     if (!parsed.success) {
       setErrors(fieldErrors(parsed.error));
       setFormError(null);
+      setQuickRole(null);
       return;
     }
+    setEmail(parsed.data.email);
+    setPassword(parsed.data.password);
     setErrors({});
     setFormError(null);
     setSubmitting(true);
+    setQuickRole(quick);
     try {
       await login(parsed.data.email, parsed.data.password);
       router.replace(safeNextPath());
     } catch (error) {
       setFormError(errorMessage(error));
       setSubmitting(false);
+      setQuickRole(null);
     }
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await attemptLogin(email, password);
   }
 
   return (
@@ -212,6 +224,18 @@ export function LoginView() {
             className="mt-8 rounded-[4px] border border-hairline bg-surface p-4"
           >
             <h2 className="label-caps">Demo accounts</h2>
+            {sharedDemoPassword ? (
+              <div className="mt-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-hairline bg-surface-sunken px-2.5 py-2">
+                  <span className="text-[12px] text-ink-muted">Shared password</span>
+                  <code className="font-mono-data text-[12px] text-ink">{sharedDemoPassword}</code>
+                </div>
+                <p className="text-[12px] leading-relaxed text-ink-muted">
+                  Public demo workspace. Use a button below or type the password by hand. Do not
+                  store private data in this workspace.
+                </p>
+              </div>
+            ) : null}
             <ul className="mt-3 divide-y divide-hairline border-y border-hairline">
               {DEMO_ACCOUNTS.map((account) => (
                 <li key={account.email} className="py-2.5">
@@ -220,15 +244,33 @@ export function LoginView() {
                     <span className="font-mono-data text-[12px] text-ink">{account.email}</span>
                   </div>
                   <p className="mt-1 text-[12px] leading-relaxed text-ink-muted">{account.scope}</p>
+                  {sharedDemoPassword ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="mt-2 h-8"
+                      disabled={submitting}
+                      onClick={() => void attemptLogin(account.email, sharedDemoPassword, account.role)}
+                    >
+                      {quickRole === account.role ? "Signing in…" : `Sign in as ${account.role}`}
+                    </Button>
+                  ) : null}
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-[12px] leading-relaxed text-ink-muted">
-              Passwords are set when the gateway is seeded
-              (<span className="font-mono-data text-[11px]">pnpm --filter @vayuops/gateway seed</span>{" "}
-              or <span className="font-mono-data text-[11px]">DEV_SEED_PASSWORD</span>) and are
-              never committed or shown here.
-            </p>
+            {sharedDemoPassword ? (
+              <p className="mt-3 text-[12px] leading-relaxed text-ink-muted">
+                Demo accounts share the public password shown above. Sessions expire after 12 hours.
+              </p>
+            ) : (
+              <p className="mt-3 text-[12px] leading-relaxed text-ink-muted">
+                Passwords are set when the gateway is seeded
+                (<span className="font-mono-data text-[11px]">pnpm --filter @vayuops/gateway seed</span>{" "}
+                or <span className="font-mono-data text-[11px]">DEV_SEED_PASSWORD</span>) and are
+                never committed or shown here.
+              </p>
+            )}
           </section>
 
           <p className="mt-4 font-mono-data text-[11px] break-all text-ink-faint">
