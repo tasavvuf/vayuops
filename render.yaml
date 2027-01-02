@@ -48,7 +48,7 @@ services:
     plan: free
     region: singapore
     branch: main
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @vayuops/gateway build
+    buildCommand: corepack pnpm install --frozen-lockfile && corepack pnpm --filter @vayuops/gateway build
     startCommand: node apps/gateway/dist/index.js
     healthCheckPath: /health
     envVars:
