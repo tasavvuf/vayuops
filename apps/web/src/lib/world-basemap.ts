@@ -1,10 +1,11 @@
 import { feature } from "topojson-client";
-import countriesTopology from "world-atlas/countries-110m.json";
+import countriesTopology from "world-atlas/countries-50m.json";
 
 /**
- * Local vector basemap built from bundled Natural Earth 110m boundaries.
- * Zero external CDN calls, so the dispatch map always renders immediately
- * even when tile servers are blocked or unreachable.
+ * Local vector basemap built from bundled Natural Earth 50m boundaries.
+ * 50m keeps coastlines and islands readable at dispatch zoom levels while
+ * still making zero external CDN calls, so the map renders immediately even
+ * when tile servers are blocked or unreachable.
  */
 
 export interface GeoJsonLineString {
@@ -52,6 +53,7 @@ export function getWorldCountriesGeoJson(): GeoJsonCollection {
 }
 
 /** 30° latitude/longitude graticule lines matching the Oceanic Barometer palette. */
+// 50m countries-50m includes both `objects.land` and `objects.countries`.
 export function getGraticuleGeoJson(): GeoJsonCollection {
   if (cachedGraticule) return cachedGraticule;
   const features: GeoJsonLineString[] = [];

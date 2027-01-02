@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   Map as MapLibreMap,
+  Marker,
   NavigationControl,
   ScaleControl,
   setWorkerUrl,
@@ -12,6 +13,7 @@ import {
 import "maplibre-gl/dist/maplibre-gl.css";
 import { formatCoordPair } from "@/lib/format";
 import { hazardsToGeoJson, sitesBounds, sitesToGeoJson } from "@/lib/hazard";
+import { buildDetailedMapStyle } from "@/lib/map-style";
 import {
   getGraticuleGeoJson,
   getWorldCountriesGeoJson,
@@ -19,8 +21,6 @@ import {
 } from "@/lib/world-basemap";
 import type { HazardEvent, RiskClass, Site } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-const OPENFREEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/dark";
 
 const EMPTY_COLLECTION = { type: "FeatureCollection" as const, features: [] };
 
@@ -77,7 +77,7 @@ function buildLocalAtlasStyle(): StyleSpecification {
         id: "ocean-bg",
         type: "background",
         paint: {
-          "background-color": "#121516",
+          "background-color": "#0f1618",
         },
       },
       {
@@ -85,11 +85,11 @@ function buildLocalAtlasStyle(): StyleSpecification {
         type: "line",
         source: "graticule",
         paint: {
-          "line-color": "rgba(255,255,255,0.05)",
+          "line-color": "rgba(242,241,237,0.045)",
           "line-width": [
             "case",
             ["any", ["==", ["get", "prime"], true], ["==", ["get", "equator"], true]],
-            1,
+            0.9,
             0.5,
           ],
           "line-dasharray": [2, 3],
@@ -100,7 +100,7 @@ function buildLocalAtlasStyle(): StyleSpecification {
         type: "fill",
         source: "land",
         paint: {
-          "fill-color": "#1d2122",
+          "fill-color": "#1b2021",
         },
       },
       {
@@ -108,8 +108,8 @@ function buildLocalAtlasStyle(): StyleSpecification {
         type: "line",
         source: "countries",
         paint: {
-          "line-color": "rgba(255,255,255,0.08)",
-          "line-width": 0.65,
+          "line-color": "rgba(242,241,237,0.11)",
+          "line-width": 0.55,
         },
       },
       {
@@ -117,8 +117,8 @@ function buildLocalAtlasStyle(): StyleSpecification {
         type: "line",
         source: "land",
         paint: {
-          "line-color": "rgba(78,168,160,0.22)",
-          "line-width": 0.8,
+          "line-color": "rgba(78,168,160,0.30)",
+          "line-width": 0.75,
         },
       },
     ],
@@ -190,22 +190,6 @@ function selectedSiteReticleGeoJson(
       },
     ],
   };
-}
-
-/** Tint the stock dark basemap toward the Oceanic Barometer palette. */
-function tintOpenFreeMap(map: MapLibreMap): void {
-  const paint = (layerId: string, property: string, value: string) => {
-    try {
-      if (map.getLayer(layerId)) map.setPaintProperty(layerId, property as never, value as never);
-    } catch {
-      // Layer paint differs between style revisions.
-    }
-  };
-  paint("background", "background-color", "#121516");
-  paint("water", "fill-color", "#151a1c");
-  paint("landcover_wood", "fill-color", "#1c2021");
-  paint("landuse_residential", "fill-color", "#1a1d1e");
-  paint("building", "fill-color", "#171a1b");
 }
 
 function attachOperationalLayers(map: MapLibreMap, onSiteClick: (id: string) => void, onSiteHover: (id: string | null) => void) {
@@ -341,10 +325,10 @@ export interface DispatchMapProps {
 }
 
 /**
- * MapLibre dispatch map defaulting to a bundled Natural Earth 110m vector
- * atlas so the canvas renders instantly with zero external CDN failures.
- * Operators can optionally switch to OpenFreeMap dark tiles; failures fall
- * back silently to the local atlas.
+ * MapLibre dispatch map that renders the bundled Natural Earth 50m atlas
+ * instantly, then upgrades to the detailed OpenFreeMap vector style when the
+ * network allows. Operators can switch between the two; failures fall back
+ * to the local atlas with a status notice.
  */
 function DispatchMapComponent({
   sites,
@@ -358,7 +342,7 @@ function DispatchMapComponent({
   const mapRef = useRef<MapLibreMap | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
-  const [basemap, setBasemap] = useState<"atlas" | "tiles">("atlas");
+  const [basemap, setBasemap] = useState<"atlas" | "detailed">("atlas");
   const [tileNotice, setTileNotice] = useState<string | null>(null);
   const [hoveredSiteId, setHoveredSiteId] = useState<string | null>(null);
   const [cursor, setCursor] = useState<{ lat: number; lon: number } | null>(null);
@@ -367,6 +351,7 @@ function DispatchMapComponent({
   const fromMapClick = useRef<string | null>(null);
   const skipFocusFor = useRef<string | null>(null);
   const fitted = useRef(false);
+  const autoUpgradeTried = useRef(false);
 
   useEffect(() => {
     latest.current = { sites, riskBySite, hazards, selectedSiteId, onSelectSite };
@@ -435,10 +420,15 @@ function DispatchMapComponent({
 
     map.on("style.load", () => {
       if (cancelled) return;
-      if (map.getSource("openmaptiles")) tintOpenFreeMap(map);
       attachOperationalLayers(map, onSiteClick, setHoveredSiteId);
       syncData(map);
       setLoaded(true);
+      if (!autoUpgradeTried.current) {
+        autoUpgradeTried.current = true;
+        if (typeof navigator === "undefined" || navigator.onLine !== false) {
+          setBasemap("detailed");
+        }
+      }
     });
 
     map.on("mousemove", (event) => {
@@ -450,14 +440,6 @@ function DispatchMapComponent({
     });
     map.on("mouseout", () => setCursor(null));
 
-    map.on("error", () => {
-      if (cancelled) return;
-      if (basemap === "tiles") {
-        setTileNotice("External tiles blocked or unreachable; fell back to local atlas.");
-        setBasemap("atlas");
-      }
-    });
-
     return () => {
       cancelled = true;
       mapRef.current = null;
@@ -465,32 +447,49 @@ function DispatchMapComponent({
       map.remove();
     };
     // Mount map once; basemap switches call setStyle below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncData]);
 
-  // Switch between bundled vector atlas and OpenFreeMap dark tiles without remounting WebGL.
+  // Switch between the bundled atlas and the detailed OpenFreeMap vector style
+  // without remounting WebGL. Fall back to the atlas if the style cannot load.
+  const previousBasemap = useRef<"atlas" | "detailed">("atlas");
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !loaded) return;
-    if (basemap === "tiles") {
-      map.setStyle(OPENFREEMAP_STYLE_URL);
-      const timer = window.setTimeout(() => {
-        if (!map.isStyleLoaded()) {
-          setTileNotice("External tiles timed out; restored local vector atlas.");
-          setBasemap("atlas");
-        }
-      }, 6500);
-      const onError = () => {
-        setTileNotice("External tiles failed to load; restored local vector atlas.");
+    const previous = previousBasemap.current;
+    previousBasemap.current = basemap;
+    if (basemap === "detailed") {
+      let active = true;
+      let styleLoaded = false;
+      let timer = 0;
+      const cleanup = () => {
+        active = false;
+        window.clearTimeout(timer);
+        map.off("style.load", onStyleLoad);
+        map.off("error", onError);
+      };
+      const fallback = (message: string) => {
+        if (!active || styleLoaded) return;
+        cleanup();
+        setTileNotice(message);
         setBasemap("atlas");
       };
-      map.once("error", onError);
-      return () => {
+      const onStyleLoad = () => {
+        styleLoaded = true;
         window.clearTimeout(timer);
         map.off("error", onError);
       };
+      const onError = () => {
+        fallback("Detailed map failed to load; showing the bundled atlas.");
+      };
+      map.on("style.load", onStyleLoad);
+      map.on("error", onError);
+      timer = window.setTimeout(() => {
+        fallback("Detailed map timed out; showing the bundled atlas.");
+      }, 9000);
+      map.setStyle(buildDetailedMapStyle());
+      return cleanup;
     }
-    if (map.getSource("openmaptiles")) {
+    if (previous === "detailed" || map.getSource("openmaptiles")) {
       map.setStyle(buildLocalAtlasStyle());
     }
   }, [basemap, loaded]);
@@ -529,6 +528,24 @@ function DispatchMapComponent({
       map.jumpTo({ center: [20, 22], zoom: 1.4 });
     }
   }, [loaded, sites]);
+
+  // Persistent name tag beside the selected site marker.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !loaded || !selectedSiteId) return;
+    const site = sites.find((item) => item.id === selectedSiteId);
+    if (!site) return;
+    const element = document.createElement("div");
+    element.className =
+      "pointer-events-none select-none whitespace-nowrap rounded-[2px] border border-hairline bg-surface/90 px-1.5 py-0.5 text-[11px] leading-none text-ink";
+    element.textContent = site.name;
+    const marker = new Marker({ element, anchor: "left", offset: [14, 0] })
+      .setLngLat([site.lon, site.lat])
+      .addTo(map);
+    return () => {
+      marker.remove();
+    };
+  }, [loaded, sites, selectedSiteId]);
 
   // Ease to sites selected from the list or keyboard, not from map clicks.
   useEffect(() => {
@@ -587,8 +604,12 @@ function DispatchMapComponent({
           <div className="flex items-center gap-1 rounded-[2px] border border-hairline bg-surface/90 p-0.5 text-[11px]">
             <button
               type="button"
-              onClick={() => setBasemap("atlas")}
+              onClick={() => {
+                setTileNotice(null);
+                setBasemap("atlas");
+              }}
               aria-pressed={basemap === "atlas"}
+              title="Bundled 50m atlas, no network required"
               className={cn(
                 "rounded-[1px] px-2 py-1 transition-colors duration-120",
                 basemap === "atlas"
@@ -602,17 +623,18 @@ function DispatchMapComponent({
               type="button"
               onClick={() => {
                 setTileNotice(null);
-                setBasemap("tiles");
+                setBasemap("detailed");
               }}
-              aria-pressed={basemap === "tiles"}
+              aria-pressed={basemap === "detailed"}
+              title="Detailed OpenFreeMap vector map with labels (needs network)"
               className={cn(
                 "rounded-[1px] px-2 py-1 transition-colors duration-120",
-                basemap === "tiles"
+                basemap === "detailed"
                   ? "bg-surface-raised text-ink"
                   : "text-ink-muted hover:text-ink",
               )}
             >
-              Tiles
+              Detailed
             </button>
           </div>
 
