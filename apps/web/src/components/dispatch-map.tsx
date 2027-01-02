@@ -407,6 +407,9 @@ function DispatchMapComponent({
         zoom: 2.1,
         minZoom: 1,
         attributionControl: { compact: true },
+        // MapLibre defaults to "high-performance", which returns a null WebGL2
+        // context on machines with a blocklisted GPU or software rendering.
+        canvasContextAttributes: { powerPreference: "default" },
       });
     } catch (error) {
       const message =
@@ -555,12 +558,17 @@ function DispatchMapComponent({
 
   return (
     <div className={cn("relative h-full min-h-0 w-full overflow-hidden bg-canvas", className)}>
-      <div
-        ref={containerRef}
-        className="absolute inset-0"
-        role="application"
-        aria-label="Dispatch map of monitored sites and nearby hazard events. Use the site strip for keyboard selection."
-      />
+      {/* MapLibre adds .maplibregl-map (position: relative) to the container, so
+          size it with an explicit wrapper instead of relying on .absolute winning
+          the cascade against the library stylesheet. */}
+      <div className="absolute inset-0">
+        <div
+          ref={containerRef}
+          className="h-full w-full"
+          role="application"
+          aria-label="Dispatch map of monitored sites and nearby hazard events. Use the site strip for keyboard selection."
+        />
+      </div>
 
       {mapError ? (
         <div
