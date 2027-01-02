@@ -1,14 +1,14 @@
-# Render blueprint for the two backend services.
-# The Next.js console is deployed separately on Vercel; see DEPLOYMENT.md.
-# DATABASE_URL points at a Postgres 16 database with pgvector (Neon, Supabase, etc.).
+# Render blueprint for the two backend services on free web instances
+# (512 MB RAM each, spin down after inactivity). The Next.js console is
+# deployed separately on Vercel; see DEPLOYMENT.md.
+# DATABASE_URL points at a hosted Postgres database with pgvector. This repo
+# uses Neon, so the blueprint does not create a Render Postgres instance.
 # Apply infra/sql/001_init.sql and infra/sql/003_gateway_phase3.sql before first boot.
 services:
   - type: web
     name: vayuops-ai-service
     runtime: docker
-    # CPU PyTorch plus MiniLM runs in roughly 0.8-1 GB resident memory;
-    # Standard (2 GB) avoids OOM restarts during the first embedding load.
-    plan: standard
+    plan: free
     region: singapore
     branch: main
     dockerfilePath: ./apps/ai-service/Dockerfile
@@ -43,7 +43,7 @@ services:
   - type: web
     name: vayuops-gateway
     runtime: node
-    plan: starter
+    plan: free
     region: singapore
     branch: main
     buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @vayuops/gateway build
