@@ -23,9 +23,13 @@ class HashingEmbedder:
 
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
+        self.task_types: list[str] = []
 
-    def encode(self, texts, *, batch_size=None) -> list[list[float]]:
+    def encode(
+        self, texts, *, batch_size=None, task_type="RETRIEVAL_DOCUMENT"
+    ) -> list[list[float]]:
         self.calls.append(list(texts))
+        self.task_types.append(task_type)
         rows: list[list[float]] = []
         for text in texts:
             vector = [0.0] * self.dimension
@@ -249,7 +253,7 @@ def test_search_modes_return_structured_citations(tmp_path: Path) -> None:
         body = hybrid.json()
         assert body["mode"] == "hybrid"
         assert body["workspace"] == "ops"
-        assert body["embedding_model"] == "sentence-transformers/all-MiniLM-L6-v2"
+        assert body["embedding_model"] == "fake/hash-minilm"
         assert body["reranked"] is False
         assert body["dense_candidates"] == 20 or body["dense_candidates"] > 0
         assert body["lexical_candidates"] > 0
@@ -303,7 +307,7 @@ def test_search_modes_return_structured_citations(tmp_path: Path) -> None:
         assert all(item["lexical_rank"] is None for item in dense_body["citations"])
         assert all(item["rrf_score"] is None for item in dense_body["citations"])
         assert dense_body["lexical_candidates"] is None
-        assert dense_body["embedding_model"] == "sentence-transformers/all-MiniLM-L6-v2"
+        assert dense_body["embedding_model"] == "fake/hash-minilm"
 
         calls_before_lexical = len(embedder.calls)
         lexical = client.post(

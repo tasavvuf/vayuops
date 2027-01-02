@@ -33,12 +33,18 @@ class Settings(BaseSettings):
     open_meteo_historical_url: str = "https://historical-forecast-api.open-meteo.com/v1/forecast"
     eonet_events_url: str = "https://eonet.gsfc.nasa.gov/api/v3/events"
 
-    # SOP ingestion and hybrid retrieval. The embedding model loads lazily on
-    # the first dense request; lexical-only search never touches it.
-    rag_embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    # SOP ingestion and hybrid retrieval. Gemini is the default hosted
+    # embedder so the Render free instance never imports torch or downloads
+    # model weights. MiniLM stays available behind the optional train extra.
+    rag_embedding_provider: Literal["gemini", "minilm"] = "gemini"
+    rag_embedding_model: str = "gemini-embedding-001"
+    rag_embedding_dimension: int = 384
     rag_embedding_cache_dir: Path | None = None
     rag_embedding_batch_size: int = 32
     rag_embedding_device: str = "cpu"
+    rag_embedding_max_retries: int = 3
+    rag_embedding_backoff_base_seconds: float = 0.5
+    rag_embedding_cache_size: int = 256
     rag_max_upload_mb: int = 10
     rag_max_pdf_pages: int = 60
     rag_chunk_size_tokens: int = 450
@@ -67,10 +73,8 @@ class Settings(BaseSettings):
     # unless the top lexical hit covers at least the lexical coverage fraction
     # below (short code/number queries can score low on the dense side).
     #
-    # 0.40 was picked after running the 45-case eval: off-topic questions topped
-    # out at 0.37 dense similarity, while on-topic SOP questions that do not
-    # rely on lexical codes started at 0.48. Re-check the number if the corpus
-    # or embedding model changes.
+    # 0.40 was calibrated with local MiniLM embeddings and must be re-checked
+    # after changing the embedding model or SOP corpus.
     agent_abstention_min_dense_score: float = 0.40
     agent_abstention_min_lexical_coverage: float = 0.30
     # Strict LangGraph msgpack serialization; keep enabled outside debugging.
@@ -95,7 +99,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("llm_primary_model", "llm_fallback_model")
+    @field_validator("llm_primary_model", "llm_fallback_model", "rag_embedding_model")
     @classmethod
     def _model_name_not_blank(cls, value: str) -> str:
         cleaned = value.strip()

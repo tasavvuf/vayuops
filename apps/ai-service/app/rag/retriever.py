@@ -125,7 +125,7 @@ class Retriever:
         lexical_candidates: int | None = None
 
         if mode in ("dense", "hybrid"):
-            embedding = self.embedder.encode([cleaned])[0]
+            embedding = self.embedder.encode([cleaned], task_type="RETRIEVAL_QUERY")[0]
             dense_hits = self.store.dense_search_sop_chunks(
                 workspace_id=workspace_id,
                 query_embedding=embedding,

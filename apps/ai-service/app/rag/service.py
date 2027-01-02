@@ -137,7 +137,7 @@ class RagService:
             )
 
         embed_inputs = [_embedding_text(chunk) for chunk in chunks]
-        vectors = self.embedder.encode(embed_inputs)
+        vectors = self.embedder.encode(embed_inputs, task_type="RETRIEVAL_DOCUMENT")
         if len(vectors) != len(chunks):
             raise RuntimeError(f"embedder returned {len(vectors)} vectors for {len(chunks)} chunks")
 
@@ -239,6 +239,6 @@ class RagService:
             "dense_candidates": result.dense_candidates,
             "lexical_candidates": result.lexical_candidates,
             "latency_ms": latency_ms,
-            "embedding_model": self.settings.rag_embedding_model if embedding_used else None,
+            "embedding_model": self.embedder.model_name if embedding_used else None,
             "reranker_model": (self.settings.rag_reranker_model if result.reranked else None),
         }
