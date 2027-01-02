@@ -102,6 +102,21 @@ must be at least 12 characters. If your gateway plan does not expose a shell, ru
 the same seed locally with the hosted `DATABASE_URL` and `DEV_SEED_PASSWORD`
 exported, using `pnpm --filter @vayuops/gateway seed`.
 
+For the public demo, the gateway `DEV_SEED_PASSWORD` and the Vercel
+`NEXT_PUBLIC_DEMO_PASSWORD` are both set to the same intentionally public value
+(`vayuops-demo-2027` on the hosted demo). The login page shows that password and
+adds one-click sign-in buttons when `NEXT_PUBLIC_DEMO_PASSWORD` is present at
+build time; leave it empty for self-hosted deployments. To rotate or reset the
+seeded accounts against the hosted database:
+
+```bash
+DATABASE_URL="$HOSTED_DATABASE_URL" DEV_SEED_PASSWORD="<public-demo-password>" \
+  pnpm --filter @vayuops/gateway seed -- --reset-passwords
+```
+
+`--reset-passwords` rehashes the existing three seed accounts with
+`DEV_SEED_PASSWORD`; plain `seed` still leaves existing hashes untouched.
+
 Re-ingest the sample SOPs after configuring Gemini embeddings so the stored
 384-dim vectors match the active model:
 
@@ -113,16 +128,19 @@ python3 sample_data/seed_sops.py --api-url https://<ai-service-host>.onrender.co
 
 The project is linked as `vayuops-web` under `itz-dev-tasavvufs-projects` with Root
 Directory `apps/web`. `NEXT_PUBLIC_GATEWAY_URL` is set to
-`https://vayuops-gateway.onrender.com` for Production. Because Next.js inlines
-`NEXT_PUBLIC_*` values during `next build`, changing the gateway URL needs a new
-deployment.
+`https://vayuops-gateway.onrender.com` for Production, and
+`NEXT_PUBLIC_DEMO_PASSWORD` is set to the public demo password for the login
+panel. Because Next.js inlines `NEXT_PUBLIC_*` values during `next build`,
+changing either value needs a new deployment.
 
-Update the variable and deploy from the repo root (deploying from `apps/web` fails
-when the project Root Directory is also `apps/web`):
+Update the variables and deploy from the repo root (deploying from `apps/web`
+fails when the project Root Directory is also `apps/web`):
 
 ```bash
 vercel env update NEXT_PUBLIC_GATEWAY_URL --environment production \
   --value https://<gateway-host>.onrender.com -y
+vercel env add NEXT_PUBLIC_DEMO_PASSWORD --environment production \
+  --value <public-demo-password>
 vercel deploy --prod
 ```
 
@@ -153,7 +171,8 @@ docker compose --profile full up --build
 
 - `GET /health` on both backend services returns 200.
 - `curl -fsS https://<gateway>/` shows `"version":"1.0.0"`.
-- `https://<web>/login` loads and can sign in with the seeded operator account.
+- `https://<web>/login` loads, shows the demo password when configured, and the
+  one-click operator sign-in succeeds.
 - `OPTIONS /api/auth/login` with `Origin: https://<web>` returns 204 with the matching
   `access-control-allow-origin`.
 - The console map loads and `/observability` shows a run after triggering one from
