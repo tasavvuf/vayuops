@@ -9,12 +9,13 @@ Run from the repo root with the ai-service environment:
 Modes
 -----
 ``--deterministic``
-    Uses the real MiniLM embedder, real ingestion/chunking, real SQLite store,
-    real hybrid RRF retrieval, the real LangGraph agent graph, and the real
-    citation/abstention guards. The only stub is the LLM call, replaced by the
-    keyword planner in ``evals/scripted_planner.py``. It exercises the whole
-    pipeline without spending tokens and runs in CI. Numbers from this mode
-    describe the scripted planner, not a hosted model.
+    Uses the configured embedder (Gemini by default; pass ``--offline-embedder``
+    for the keyless CI hashing stand-in), real ingestion/chunking, real SQLite
+    store, real hybrid RRF retrieval, the real LangGraph agent graph, and the
+    real citation/abstention guards. The only stub is the LLM call, replaced by
+    the keyword planner in ``evals/scripted_planner.py``. It exercises the whole
+    pipeline without spending tokens. Numbers from this mode describe the
+    scripted planner, not a hosted model.
 
 ``--live``
     Calls the configured hosted model through the production LLM client
@@ -55,10 +56,11 @@ from app.agent.tracing import TraceEmitter  # noqa: E402
 from app.config import Settings  # noqa: E402
 from app.llm.client import LLMClient, build_llm_client  # noqa: E402
 from app.ml.predictor import RiskPredictor  # noqa: E402
-from app.rag.embeddings import MiniLMEmbedder  # noqa: E402
+from app.rag.embeddings import Embedder, get_embedder  # noqa: E402
 from app.rag.service import RagService  # noqa: E402
 from app.store import SQLiteStore  # noqa: E402
 from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
+from offline_embedder import HashingEmbedder  # noqa: E402
 from scripted_planner import ScriptedPlannerAdapter  # noqa: E402
 
 EVAL_DIR = Path(__file__).resolve().parent
@@ -700,15 +702,12 @@ def _load_seed_site_map() -> dict[str, dict[str, Any]]:
 
 def prepare_store_and_services(
     settings: Settings,
+    *,
+    embedder: Embedder | None = None,
 ) -> tuple[SQLiteStore, RagService, RiskPredictor | None, dict[str, Any]]:
     store = SQLiteStore(settings.resolved_local_db_path())
-    embedder = MiniLMEmbedder(
-        settings.rag_embedding_model,
-        cache_dir=settings.resolved_embedding_cache_dir(),
-        device=settings.rag_embedding_device,
-        batch_size=settings.rag_embedding_batch_size,
-    )
-    rag = RagService(store, settings, embedder)
+    resolved_embedder = embedder if embedder is not None else get_embedder(settings)
+    rag = RagService(store, settings, resolved_embedder)
 
     created = 0
     for pdf_path in sorted(SOP_DIR.glob("*.pdf")):
@@ -736,7 +735,10 @@ def prepare_store_and_services(
         except Exception as exc:  # pragma: no cover - artifact problem path
             print(f"warning: predictor artifacts failed to load: {exc}", file=sys.stderr)
             predictor = None
-    return store, rag, predictor, {"chunk_count": created}
+    return store, rag, predictor, {
+        "chunk_count": created,
+        "embedding_model": resolved_embedder.model_name,
+    }
 
 
 def _seed_case_site(
@@ -949,10 +951,12 @@ def build_report(
     self_check: Mapping[str, Any],
     settings: Settings,
     chunk_count: int,
+    embedding_model: str | None = None,
     pace_seconds: float = 0.0,
 ) -> dict[str, Any]:
     metrics = aggregate(results)
     categories = category_breakdown(results)
+    resolved_embedding_model = embedding_model or settings.rag_embedding_model
     case_mix = dict(sorted(Counter(str(case["category"]) for case in cases).items()))
     models_used = sorted(
         {
@@ -999,8 +1003,14 @@ def build_report(
             "counts reported by the provider response."
         )
         notes.append(
-            "Retrieval metrics use MiniLM on CPU with the same chunking as production. "
-            "The corpus is four synthetic SOPs plus one eval-only adversarial fixture."
+            f"Retrieval metrics use {resolved_embedding_model} with the same chunking as "
+            "production. The corpus is four synthetic SOPs plus one eval-only adversarial "
+            "fixture."
+        )
+    if resolved_embedding_model == HashingEmbedder.model_name:
+        notes.append(
+            "This run used the eval-only hashing embedder for a keyless check; dense scores "
+            "do not reflect Gemini embeddings."
         )
     if any(item["status"] != "ok" for item in results):
         notes.append(
@@ -1026,7 +1036,7 @@ def build_report(
             "providers_seen": providers_used,
             "cases": len(cases),
             "case_mix": ", ".join(f"{name}={count}" for name, count in case_mix.items()),
-            "embedding_model": settings.rag_embedding_model,
+            "embedding_model": resolved_embedding_model,
             "chunk_count": chunk_count,
             "pricing_date": date.today().isoformat(),
             "retrieval": {
@@ -1061,6 +1071,11 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="output path prefix without extension (default: evals/latest_report)",
     )
     parser.add_argument("--no-write", action="store_true", help="do not write report files")
+    parser.add_argument(
+        "--offline-embedder",
+        action="store_true",
+        help="use the keyless eval hashing embedder instead of the configured backend",
+    )
     parser.add_argument("--json", action="store_true", help="print the summary JSON to stdout")
     parser.add_argument(
         "--pace-seconds",
@@ -1104,7 +1119,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 return 2
 
-        store, rag, predictor, info = prepare_store_and_services(settings)
+        embedder = HashingEmbedder() if args.offline_embedder else None
+        store, rag, predictor, info = prepare_store_and_services(settings, embedder=embedder)
         try:
             seed_sites = _load_seed_site_map()
             results, self_check = asyncio.run(
@@ -1132,6 +1148,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             self_check=self_check,
             settings=settings,
             chunk_count=int(info["chunk_count"]),
+            embedding_model=str(info["embedding_model"]),
             pace_seconds=max(0.0, args.pace_seconds),
         )
 

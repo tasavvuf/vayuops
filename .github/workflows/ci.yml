@@ -39,9 +39,4 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run pytest -q
-      - name: cache embedding model
-        uses: actions/cache@v4
-        with:
-          path: apps/ai-service/data/huggingface
-          key: hf-${{ runner.os }}-all-MiniLM-L6-v2
-      - run: uv run python ../../evals/run_eval.py --deterministic --no-write
+      - run: uv run python ../../evals/run_eval.py --deterministic --offline-embedder --no-write
