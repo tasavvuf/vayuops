@@ -8,7 +8,7 @@ VayuOps is an extreme-weather and satellite-disruption operations agent for port
 | --- | --- |
 | `apps/web` | Next.js operator console (Phase 4) |
 | `apps/gateway` | Node.js + Express + TypeScript API gateway: auth, approvals, webhook delivery, AI proxy (Phase 3) |
-| `apps/ai-service` | Python FastAPI service: ingestion, PyTorch risk model, hybrid pgvector RAG, LangGraph agent |
+| `apps/ai-service` | Python FastAPI service: ingestion, NumPy risk inference (exported PyTorch MLP), hybrid pgvector RAG, LangGraph agent |
 | `packages/shared-types` | TypeScript contracts shared by web and gateway |
 | `infra/sql` | Postgres + pgvector schema |
 | `experiments` | Training scripts, metrics, and the risk model report |
@@ -18,7 +18,7 @@ VayuOps is an extreme-weather and satellite-disruption operations agent for port
 ## Environment and hard constraints
 
 - Dev machine: Manjaro Linux x86_64, zsh, ThinkPad T470p, about 7.5 GiB RAM, Intel i7-7820HQ. Treat ML as CPU-only.
-- Never run local 7B/8B LLMs. Use CPU PyTorch for the small risk model, `sentence-transformers/all-MiniLM-L6-v2` for embeddings, and hosted LLM APIs (Gemini primary, OpenAI optional fallback) through environment variables.
+- Never run local 7B/8B LLMs. Train the small risk model with CPU PyTorch, export it to `model.json` for NumPy runtime inference, use hosted Gemini `gemini-embedding-001` for embeddings (384 dims, normalized client-side), and call hosted LLM APIs (Gemini primary, OpenAI optional fallback) through environment variables. `torch` and `sentence-transformers` live in the optional `train` extra; the runtime must import neither.
 - Local development can point `DATABASE_URL` at a hosted Postgres + pgvector instance (for example Supabase free tier) so the laptop does not carry a database server. A `docker-compose.yml` stays in the repo for reviewers and self-hosting.
 - No secrets in the repo. `.env` files, tokens, and keys stay local. Check `.gitignore` and `git diff --cached` before every commit.
 - The AI service falls back to a local SQLite file when `DATABASE_URL` is unset so ingestion and prediction still run on a laptop without Docker.
