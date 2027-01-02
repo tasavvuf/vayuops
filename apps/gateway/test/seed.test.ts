@@ -61,10 +61,41 @@ describe("seedDatabase", () => {
     const second = await seedDatabase({ config, db, webhooks });
     expect(second.workspace.id).toBe(result.workspace.id);
     expect(second.users.created).toEqual([]);
+    expect(second.users.reset).toEqual([]);
     expect(second.users.skipped).toHaveLength(3);
     expect(second.password).toBeNull();
     const rows = await db.all("SELECT id FROM users");
     expect(rows).toHaveLength(3);
+  });
+
+  it("resets existing seed passwords only when asked", async () => {
+    const { config, db, webhooks } = await setup({ DEV_SEED_PASSWORD: "seed-password-from-env" });
+    const first = await seedDatabase({ config, db, webhooks });
+    expect(first.users.created).toHaveLength(3);
+
+    const rotatedConfig = testConfig({
+      BCRYPT_ROUNDS: "4",
+      DEV_SEED_PASSWORD: "public-demo-password",
+    });
+    const reset = await seedDatabase({
+      config: rotatedConfig,
+      db,
+      webhooks,
+      options: { resetPasswords: true },
+    });
+    expect(reset.users.created).toEqual([]);
+    expect(reset.users.reset).toEqual([
+      { email: "admin@vayuops.local", role: "admin" },
+      { email: "operator@vayuops.local", role: "operator" },
+      { email: "viewer@vayuops.local", role: "viewer" },
+    ]);
+    expect(reset.password).toEqual({ source: "env", value: "public-demo-password" });
+    for (const email of ["admin@vayuops.local", "operator@vayuops.local", "viewer@vayuops.local"]) {
+      const user = await findUserByEmail(db, email);
+      expect(await verifyPassword("public-demo-password", user!.password_hash)).toBe(true);
+      expect(await verifyPassword("seed-password-from-env", user!.password_hash)).toBe(false);
+    }
+    expect(await db.all("SELECT id FROM users")).toHaveLength(3);
   });
 
   it("uses DEV_SEED_PASSWORD when set and never resets existing passwords", async () => {
@@ -81,6 +112,7 @@ describe("seedDatabase", () => {
     });
     const second = await seedDatabase({ config: rotatedConfig, db, webhooks });
     expect(second.users.created).toEqual([]);
+    expect(second.users.reset).toEqual([]);
     expect(second.users.skipped).toHaveLength(3);
     expect(second.password).toBeNull();
     const unchanged = await findUserByEmail(db, "admin@vayuops.local");

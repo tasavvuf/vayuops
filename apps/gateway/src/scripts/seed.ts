@@ -11,6 +11,7 @@ function envValue(name: string): string | undefined {
 
 async function main(): Promise<void> {
   loadRootEnvFile();
+  const resetPasswords = process.argv.includes("--reset-passwords");
   const config = loadConfig(process.env);
   const db = await openDatabase(config);
   try {
@@ -28,12 +29,16 @@ async function main(): Promise<void> {
         webhookUrl: envValue("SEED_WEBHOOK_URL"),
         webhookSecret: envValue("SEED_WEBHOOK_SECRET"),
         webhookSiteId: envValue("SEED_WEBHOOK_SITE_ID"),
+        resetPasswords,
       },
     });
 
     console.log(`workspace: ${result.workspace.slug} (${result.workspace.name})`);
     for (const user of result.users.created) {
       console.log(`created ${user.role.padEnd(8)} ${user.email}`);
+    }
+    for (const user of result.users.reset) {
+      console.log(`reset   ${user.role.padEnd(8)} ${user.email}`);
     }
     for (const user of result.users.skipped) {
       console.log(`exists  ${user.role.padEnd(8)} ${user.email}`);
@@ -45,7 +50,7 @@ async function main(): Promise<void> {
         console.log("password: from DEV_SEED_PASSWORD");
       }
     } else if (result.users.skipped.length > 0) {
-      console.log("password: unchanged (existing users keep their current passwords)");
+      console.log("password: unchanged (pass --reset-passwords to replace existing hashes)");
     }
     if (result.webhook) {
       const label =

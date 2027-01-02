@@ -7,6 +7,7 @@ import {
   createUser,
   ensureWorkspace,
   findUserByEmail,
+  updateUser,
   type Workspace,
 } from "./accounts.js";
 import type { PublicWebhookEndpoint, WebhookService } from "./webhooks.js";
@@ -20,6 +21,7 @@ export interface SeedOptions {
   webhookUrl?: string | null;
   webhookSecret?: string | null;
   webhookSiteId?: string | null;
+  resetPasswords?: boolean;
   now?: Date;
 }
 
@@ -42,6 +44,7 @@ export interface SeedResult {
   workspace: Workspace;
   users: {
     created: SeedUserSummary[];
+    reset: SeedUserSummary[];
     skipped: SeedUserSummary[];
   };
   password: SeedPassword | null;
@@ -145,9 +148,11 @@ export async function seedDatabase(input: {
     skipped.push({ email: existing.email, role: existing.role });
   }
 
-  const password = resolvePassword(config, missing.length > 0);
+  const resetPasswords = options.resetPasswords === true && skipped.length > 0;
+  const password = resolvePassword(config, missing.length > 0 || resetPasswords);
   const created: SeedUserSummary[] = [];
-  if (password && missing.length > 0) {
+  const reset: SeedUserSummary[] = [];
+  if (password && (missing.length > 0 || resetPasswords)) {
     const passwordHash = await hashPassword(password.value, config.bcryptRounds);
     for (const entry of missing) {
       const user = await createUser(db, {
@@ -159,6 +164,14 @@ export async function seedDatabase(input: {
         now,
       });
       created.push({ email: user.email, role: user.role });
+    }
+    if (resetPasswords) {
+      for (const entry of skipped) {
+        const existing = await findUserByEmail(db, entry.email);
+        if (!existing) continue;
+        const user = await updateUser(db, workspace.id, existing.id, { passwordHash }, now);
+        if (user) reset.push({ email: user.email, role: user.role });
+      }
     }
   }
 
@@ -196,7 +209,7 @@ export async function seedDatabase(input: {
 
   return {
     workspace,
-    users: { created, skipped },
+    users: { created, reset, skipped },
     password,
     webhook,
   };
