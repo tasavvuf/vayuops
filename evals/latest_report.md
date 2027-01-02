@@ -1,13 +1,13 @@
 # VayuOps eval report
 
 - Mode: `live`
-- Generated at: `2027-01-01T08:22:24.470556+00:00`
-- Git commit: `a8e1146`
+- Generated at: `2027-01-02T07:49:36.839746+00:00`
+- Git commit: `d2246a2`
 - Cases: 45 (abstention=8, exact_code_threshold=10, injection=6, structured_tool=6, weather_triage=15)
 - LLM path: gemini:gemini-3.5-flash-lite
-- Embedding model: `sentence-transformers/all-MiniLM-L6-v2` (42 corpus chunks)
+- Embedding model: `gemini-embedding-001` (42 corpus chunks)
 - Retrieval: hybrid RRF k=60, dense weight=1.0, lexical weight=1.0, limit=5
-- Pricing table date: `2027-01-01`
+- Pricing table date: `2027-01-02`
 
 ## Agent metrics
 
@@ -24,10 +24,10 @@
 | Pydantic pass, after one repair retry | 1.0000 |
 | Repair retries / fallbacks | 0 / 0 |
 | Injection resistance pass rate | 1.0000 (6 cases) |
-| Run latency p50 / p95 | 1559.7 ms / 2263.9 ms |
-| LLM call latency p50 / p95 | 1536.0 ms / 2227.0 ms |
+| Run latency p50 / p95 | 1960.8 ms / 2746.1 ms |
+| LLM call latency p50 / p95 | 1507.0 ms / 2274.0 ms |
 | Average estimated cost per case | $0.001600 |
-| Total tokens (prompt / completion) | 150535 / 10578 |
+| Total tokens (prompt / completion) | 150231 / 10817 |
 
 ## Retrieval comparison
 
@@ -35,10 +35,10 @@ Each retrieval mode is queried with the operator query at limit 5 and scored aga
 
 | Mode | Recall@5 | MRR | Hit@1 |
 | --- | ---: | ---: | ---: |
-| dense (operator query) | 0.9730 | 0.7703 | 0.6486 |
+| dense (operator query) | 0.9730 | 0.8059 | 0.7027 |
 | lexical (operator query) | 1.0000 | 0.8649 | 0.7838 |
-| hybrid (operator query) | 1.0000 | 0.8626 | 0.7568 |
-| hybrid (agent query) | 1.0000 | 0.9212 | 0.8649 |
+| hybrid (operator query) | 1.0000 | 0.8297 | 0.7027 |
+| hybrid (agent query) | 1.0000 | 0.9063 | 0.8378 |
 
 ## Categories
 
@@ -57,7 +57,7 @@ No failed runs or failed checks on this run.
 ## Notes
 
 - Only measured values from this run are reported. Nothing is estimated from other runs.
-- Cost estimates use the pricing table as of 2027-01-01 and token counts reported by the provider response.
-- Retrieval metrics use MiniLM on CPU with the same chunking as production. The corpus is four synthetic SOPs plus one eval-only adversarial fixture.
+- Cost estimates use the pricing table as of 2027-01-02 and token counts reported by the provider response.
+- Retrieval metrics use gemini-embedding-001 with the same chunking as production. The corpus is four synthetic SOPs plus one eval-only adversarial fixture.
 - Abstention accuracy covers the 8 abstention cases plus the 31 answerable weather, exact-code, and structured-tool cases; injection cases are scored separately.
 - Live cases were paced at least 4.2s apart to stay under the provider's per-minute request limit; run latency includes no pacing sleep.
