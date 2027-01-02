@@ -7,6 +7,7 @@ Run from anywhere after fetching the archive (see fetch_historical_dataset.py):
 
 Outputs:
 - apps/ai-service/artifacts/model.pt
+- apps/ai-service/artifacts/model.json (runtime NumPy export)
 - apps/ai-service/artifacts/scaler.json
 - experiments/risk_model_report.md
 """
@@ -46,6 +47,7 @@ from app.ml.model import (  # noqa: E402
     NUM_CLASSES,
     DecisionThresholds,
     RiskMLP,
+    export_checkpoint_json,
     fit_feature_scaler,
     save_checkpoint,
     save_scaler,
@@ -980,8 +982,13 @@ def main(argv: list[str] | None = None) -> int:
         metadata=metadata,
     )
     save_scaler(scaler_path, scaler)
+    model_json_path = args.artifacts_dir / "model.json"
+    export_checkpoint_json(model_path, model_json_path)
     checkpoint_bytes = model_path.stat().st_size
-    print(f"wrote {model_path} ({checkpoint_bytes / 1024:.1f} KiB) and {scaler_path}")
+    print(
+        f"wrote {model_path} ({checkpoint_bytes / 1024:.1f} KiB), "
+        f"{model_json_path} ({model_json_path.stat().st_size / 1024:.1f} KiB), and {scaler_path}"
+    )
 
     visibility_missing = sum(
         1

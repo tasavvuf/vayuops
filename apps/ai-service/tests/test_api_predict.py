@@ -2,34 +2,23 @@ import math
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import numpy as np
-import torch
+from artifact_factory import write_artifacts
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.ingestion.open_meteo import ForecastBundle, WeatherObservation
 from app.main import create_app
 from app.ml import service as ml_service
-from app.ml.features import FEATURE_NAMES
-from app.ml.model import RiskMLP, fit_feature_scaler, save_checkpoint, save_scaler
 from app.ml.service import utc_hour
 
 
 def _write_artifacts(directory: Path, *, seed: int = 5) -> Path:
-    rng = np.random.default_rng(seed)
-    training = rng.normal(size=(64, len(FEATURE_NAMES)))
-    scaler = fit_feature_scaler(training, FEATURE_NAMES)
-    torch.manual_seed(seed)
-    model = RiskMLP(len(FEATURE_NAMES), hidden_dims=(12, 6), dropout=0.0)
-    save_checkpoint(
-        directory / "model.pt",
-        model=model,
-        scaler=scaler,
-        model_version="risk_mlp_test",
+    return write_artifacts(
+        directory,
+        seed=seed,
+        hidden_dims=(12, 6),
         metadata={"decision_thresholds": {"watch": 0.5, "severe": 0.7}},
     )
-    save_scaler(directory / "scaler.json", scaler)
-    return directory
 
 
 def _settings(tmp_path: Path, *, artifacts: bool = True) -> Settings:

@@ -122,23 +122,14 @@ def test_cli_ingest_weather_and_hazards_with_fakes(tmp_path: Path, monkeypatch, 
 
 
 def _write_fake_artifacts(directory: Path) -> None:
-    import numpy as np
-    import torch
+    from artifact_factory import write_artifacts
 
-    from app.ml.features import FEATURE_NAMES
-    from app.ml.model import RiskMLP, fit_feature_scaler, save_checkpoint, save_scaler
-
-    rng = np.random.default_rng(9)
-    scaler = fit_feature_scaler(rng.normal(size=(32, len(FEATURE_NAMES))), FEATURE_NAMES)
-    torch.manual_seed(9)
-    model = RiskMLP(len(FEATURE_NAMES), hidden_dims=(8,), dropout=0.0)
-    save_checkpoint(
-        directory / "model.pt",
-        model=model,
-        scaler=scaler,
+    write_artifacts(
+        directory,
+        seed=9,
+        hidden_dims=(8,),
         model_version="risk_mlp_cli_test",
     )
-    save_scaler(directory / "scaler.json", scaler)
 
 
 def test_cli_predict_scores_stored_window_and_stores_prediction(

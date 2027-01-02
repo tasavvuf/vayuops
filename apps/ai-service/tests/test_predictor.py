@@ -4,11 +4,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import torch
+from artifact_factory import write_artifacts
 
 from app.ml.baseline import baseline_from_rows
 from app.ml.features import FEATURE_NAMES
-from app.ml.model import RiskMLP, fit_feature_scaler, save_checkpoint, save_scaler
+from app.ml.numpy_model import load_numpy_model
 from app.ml.predictor import RiskPredictor
 
 START = datetime(2026, 6, 1, 0, 0, tzinfo=UTC)
@@ -20,21 +20,12 @@ def _write_artifacts(
     seed: int = 7,
     metadata: dict | None = None,
 ) -> Path:
-    rng = np.random.default_rng(seed)
-    training = rng.normal(size=(64, len(FEATURE_NAMES)))
-    training[0, 0] = np.nan
-    scaler = fit_feature_scaler(training, FEATURE_NAMES)
-    torch.manual_seed(seed)
-    model = RiskMLP(len(FEATURE_NAMES), hidden_dims=(16, 8), dropout=0.0)
-    save_checkpoint(
-        directory / "model.pt",
-        model=model,
-        scaler=scaler,
-        model_version="risk_mlp_test",
+    return write_artifacts(
+        directory,
+        seed=seed,
+        hidden_dims=(16, 8),
         metadata=metadata or {"note": "unit test artifacts"},
     )
-    save_scaler(directory / "scaler.json", scaler)
-    return directory
 
 
 def _rows(count: int = 24) -> list[dict]:
@@ -57,7 +48,7 @@ def _rows(count: int = 24) -> list[dict]:
 
 def test_from_artifacts_requires_both_files(tmp_path: Path) -> None:
     assert not RiskPredictor.artifacts_exist(tmp_path)
-    with pytest.raises(FileNotFoundError, match="model.pt"):
+    with pytest.raises(FileNotFoundError, match="model.json"):
         RiskPredictor.from_artifacts(tmp_path)
 
     _write_artifacts(tmp_path)
@@ -167,6 +158,25 @@ def test_committed_artifacts_load_and_score_a_calm_window() -> None:
     assert result["risk_class"] in (0, 1, 2)
     assert len(result["top_contributing_features"]) == 5
     assert math.isclose(sum(result["probabilities"]), 1.0, rel_tol=1e-5)
+
+
+def test_numpy_export_matches_committed_torch_checkpoint() -> None:
+    torch = pytest.importorskip("torch")
+    from app.config import SERVICE_ROOT
+    from app.ml.model import load_checkpoint
+
+    artifacts = SERVICE_ROOT / "artifacts"
+    model, _payload = load_checkpoint(artifacts / "model.pt")
+    numpy_model = load_numpy_model(artifacts / "model.json")
+    rng = np.random.default_rng(2027)
+    inputs = rng.normal(size=(64, len(FEATURE_NAMES)))
+    with torch.no_grad():
+        expected = torch.softmax(
+            model(torch.tensor(inputs, dtype=torch.float32)), dim=-1
+        ).numpy()
+    actual = np.asarray([numpy_model.predict_proba(row) for row in inputs])
+    max_abs_diff = float(np.max(np.abs(expected - actual)))
+    assert max_abs_diff < 1e-5
 
 
 def test_predict_top_k_validation_and_custom_thresholds(tmp_path: Path) -> None:

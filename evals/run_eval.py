@@ -729,7 +729,7 @@ def prepare_store_and_services(
     created += int(injected.get("chunks_created") or 0)
 
     predictor: RiskPredictor | None = None
-    if (MODEL_DIR / "model.pt").is_file() and (MODEL_DIR / "scaler.json").is_file():
+    if RiskPredictor.artifacts_exist(MODEL_DIR):
         try:
             predictor = RiskPredictor.from_artifacts(MODEL_DIR)
         except Exception as exc:  # pragma: no cover - artifact problem path

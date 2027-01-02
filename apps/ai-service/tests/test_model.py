@@ -3,17 +3,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import torch
 
-from app.ml.features import FEATURE_NAMES
-from app.ml.model import (
+from app.ml.artifacts import (
     DecisionThresholds,
     FeatureScaler,
-    RiskMLP,
     fit_feature_scaler,
-    load_checkpoint,
     load_scaler,
-    save_checkpoint,
     save_scaler,
 )
 
@@ -82,48 +77,3 @@ def test_decision_thresholds_classify_and_round_trip() -> None:
         DecisionThresholds(watch=0.5, severe=float("nan"))
     with pytest.raises(ValueError, match="3 class probabilities"):
         thresholds.classify([0.2, 0.8])
-
-
-def test_risk_mlp_output_shape_and_eval_determinism() -> None:
-    torch.manual_seed(11)
-    model = RiskMLP(len(FEATURE_NAMES), hidden_dims=(12, 6), num_classes=3, dropout=0.3)
-    inputs = torch.randn(5, len(FEATURE_NAMES))
-
-    model.eval()
-    with torch.no_grad():
-        first = model(inputs)
-        second = model(inputs)
-    assert first.shape == (5, 3)
-    assert torch.equal(first, second)
-
-    with pytest.raises(ValueError, match="input_dim"):
-        RiskMLP(0)
-    with pytest.raises(ValueError, match="num_classes"):
-        RiskMLP(4, num_classes=1)
-
-
-def test_checkpoint_round_trip_keeps_weights_scaler_and_metadata(tmp_path: Path) -> None:
-    rng = np.random.default_rng(3)
-    scaler = fit_feature_scaler(rng.normal(size=(20, len(FEATURE_NAMES))), FEATURE_NAMES)
-    torch.manual_seed(4)
-    model = RiskMLP(len(FEATURE_NAMES), hidden_dims=(10,), dropout=0.0).eval()
-    path = tmp_path / "model.pt"
-    save_checkpoint(
-        path,
-        model=model,
-        scaler=scaler,
-        model_version="test_v0",
-        metadata={"trained_rows": 20, "notes": ["unit", "test"]},
-    )
-
-    restored, payload = load_checkpoint(path)
-    assert payload["model_version"] == "test_v0"
-    assert payload["hidden_dims"] == [10]
-    assert payload["metadata"]["trained_rows"] == 20
-    assert FeatureScaler.from_dict(payload["scaler"]) == scaler
-    assert restored.input_dim == len(FEATURE_NAMES)
-    assert restored.hidden_dims == (10,)
-
-    sample = torch.randn(2, len(FEATURE_NAMES))
-    with torch.no_grad():
-        assert torch.allclose(model(sample), restored(sample))
